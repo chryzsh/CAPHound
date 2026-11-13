@@ -84,6 +84,8 @@ This installs `caphound` and `roadrecon` into `.venv`. CAPHound uses the [chryzs
 
 The [queries](queries/) folder holds Cypher queries that find CA bypass paths, such as principals excluded from MFA policies, who can change those exclusions, and who can write CA policies. The first `//` lines of each file describe what it finds.
 
+BloodHound CE fails a query that names an edge kind it has never seen, with the error "unable to map kinds". A tenant can lack a CA edge kind, for example `CALocationExcludedFrom` when no policy excludes a named location. The queries therefore filter CA edge kinds with `type(r) IN [...]`, which returns no rows instead of an error. Queries 08 and 16 are shortest-path queries and still name `CAExcludedFrom` and `CACanModify` directly.
+
 ## Credits
 
 - [CAPSlock](https://github.com/rbnroot/CAPSlock) by Lee Robinson ([rbnroot](https://github.com/rbnroot)), and the SpecterOps post [Stop the CAP: Making Entra ID Conditional Access Make Sense Offline](https://specterops.io/blog/2026/02/17/stop-the-cap-making-entra-id-conditional-access-make-sense-offline/).
