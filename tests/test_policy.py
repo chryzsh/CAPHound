@@ -103,3 +103,31 @@ def test_requires_mfa_false_without_mfa():
 def test_mfa_as_one_alternative_is_not_required():
     # Options in one block are alternatives, so the user can pick the device.
     assert _mfa([{"Control": ["Mfa", "RequireCompliantDevice"]}]).requires_mfa is False
+
+
+def _scoped(conditions):
+    return parse_policy({"State": "Enabled", "Conditions": conditions, "Controls": [{"Control": ["Mfa"]}]})
+
+
+def test_narrow_policies_do_not_require_mfa():
+    action = _scoped({"Applications": {"Include": [{"Acrs": ["urn:user:registersecurityinfo"]}]}})
+    assert action.user_actions == ["urn:user:registersecurityinfo"] and action.auth_contexts == []
+    context = _scoped({"Applications": {"Include": [{"Acrs": ["c1"]}]}})
+    assert context.auth_contexts == ["c1"] and context.user_actions == []
+    signin = _scoped({"SignInRisks": {"Include": [{"SignInRisks": ["High", "Medium"]}]}})
+    assert signin.signin_risks == ["High", "Medium"]
+    user = _scoped({"UserRisks": {"Include": [{"UserRisks": ["High"]}]}})
+    assert user.user_risks == ["High"]
+    for refs in (action, context, signin, user):
+        assert refs.grant_controls == ["Mfa"]
+        assert refs.requires_mfa is False
+
+
+def test_device_filter_is_exported_and_keeps_requires_mfa():
+    by_filter = _scoped({"Devices": {"Filter": {"Mode": "exclude", "Rule": "device.isCompliant -eq True"}}})
+    by_block = _scoped({"Devices": {"Include": [{"DeviceRule": "device.trustType -eq \"ServerAD\""}]}})
+    assert by_filter.has_device_filter is True and by_block.has_device_filter is True
+    assert by_filter.requires_mfa is True
+    plain = _scoped({})
+    assert plain.has_device_filter is False and plain.requires_mfa is True
+    assert plain.user_actions == plain.auth_contexts == plain.signin_risks == plain.user_risks == []

@@ -8,6 +8,7 @@ ROLE_KEYS = ("Roles", "DirectoryRoles", "RoleTemplateIds")
 STATES = {"Enabled": "on", "Disabled": "off", "Reporting": "report-only",
           "EnabledForReportingButNotEnforced": "report-only"}
 MFA_CONTROLS = {"Mfa", "MfaAndChangePassword"}
+USER_ACTION_PREFIX = "urn:user:"
 
 
 @dataclass
@@ -33,6 +34,11 @@ class PolicyRefs:
     platforms: list = field(default_factory=list)
     client_types: list = field(default_factory=list)
     auth_strength_ids: list = field(default_factory=list)
+    user_actions: list = field(default_factory=list)
+    auth_contexts: list = field(default_factory=list)
+    signin_risks: list = field(default_factory=list)
+    user_risks: list = field(default_factory=list)
+    has_device_filter: bool = False
     requires_mfa: bool = False
 
 
@@ -51,6 +57,13 @@ def _add(refs: PolicyRefs, side: str, target: str, values, label: str) -> None:
 
 def _values(blocks: list, key: str) -> list:
     return [v for blk in blocks for v in (blk.get(key) or [])]
+
+
+def _has_device_filter(cond: dict) -> bool:
+    devices = cond.get("Devices") or {}
+    if ((devices.get("Filter") or {}).get("Rule") or "").strip():
+        return True
+    return any((blk.get("DeviceRule") or "").strip() for blk in devices.get("Include") or [])
 
 
 def parse_policy(detail: dict) -> PolicyRefs:
@@ -86,6 +99,18 @@ def parse_policy(detail: dict) -> PolicyRefs:
     refs.include_all_apps = "include_apps:All" in refs.special_values
     refs.special_values = list(dict.fromkeys(refs.special_values))
 
+    # The Acrs list holds user actions (urn:user:registersecurityinfo) and
+    # authentication contexts (c1, c2, ...). Such a policy targets no cloud app.
+    acrs = _values(_blocks(cond, "Applications", "Include"), "Acrs")
+    refs.user_actions = [a for a in acrs if str(a).lower().startswith(USER_ACTION_PREFIX)]
+    refs.auth_contexts = [a for a in acrs if a not in refs.user_actions]
+    refs.signin_risks = _values(_blocks(cond, "SignInRisks", "Include"), "SignInRisks")
+    refs.user_risks = _values(_blocks(cond, "UserRisks", "Include"), "UserRisks")
+    refs.has_device_filter = _has_device_filter(cond)
+    # A policy for a user action, an authentication context or a risk level
+    # applies to few sign-ins, so its MFA control is not a general MFA requirement.
+    narrow = bool(acrs or refs.signin_risks or refs.user_risks)
+
     for blk in detail.get("Controls") or []:
         controls = blk.get("Control") or []
         strengths = blk.get("AuthStrengthIds") or []
@@ -95,7 +120,7 @@ def parse_policy(detail: dict) -> PolicyRefs:
         # The options inside one block are alternatives (require one of).
         # Separate blocks must all be met. MFA is required when some block
         # offers only MFA options.
-        if (controls or strengths) and all(c in MFA_CONTROLS for c in controls):
+        if (controls or strengths) and all(c in MFA_CONTROLS for c in controls) and not narrow:
             refs.requires_mfa = True
     refs.session_controls += detail.get("SessionControls") or []
     refs.platforms = _values(_blocks(cond, "Platforms", "Include"), "Platforms")
