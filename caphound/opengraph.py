@@ -66,7 +66,7 @@ def _policy_graph(policy, tenant, location_ids):
                 value = f"{oid}@{tenant.tenant_id}" if attr == "roles" else oid
                 edges.append(_edge(EDGE[side, "principal"], _by_id(value.upper(), kind), end))
         for app_id in sorted(getattr(refs, f"{side}_apps")):
-            sp = tenant.sp_object_id_by_app_id.get(app_id)
+            sp = tenant.sp_object_id_by_app_id.get(app_id.lower())
             if sp:
                 edges.append(_edge(EDGE[side, "app"], _by_id(sp.upper(), "AZServicePrincipal"), end))
             else:

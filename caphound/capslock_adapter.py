@@ -44,7 +44,7 @@ class TenantData:
     tenant_id: str
     policies: list
     locations: list
-    sp_object_id_by_app_id: dict
+    sp_object_id_by_app_id: dict  # keys are lowercase app IDs
     auth_strength_names: dict = field(default_factory=dict)
     # Lowercase IDs of the users, groups, role templates and service principals
     # in roadrecon, keyed like the PolicyRefs sets: users, groups, roles, sps.
@@ -105,7 +105,7 @@ def load_tenant(db_path: str) -> TenantData:
             # A policy row normally holds one detail document.
             for detail in parse_policy_details(pol)[:1]:
                 policies.append(RawPolicy(pol.objectId, pol.displayName or pol.objectId, detail))
-        sps = {app_id: oid for oid, app_id in
+        sps = {str(app_id).lower(): oid for oid, app_id in
                session.query(ServicePrincipal.objectId, ServicePrincipal.appId).all()
                if app_id and oid}
         strengths = dict(BUILTIN_AUTH_STRENGTHS)

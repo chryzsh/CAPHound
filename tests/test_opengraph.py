@@ -4,7 +4,7 @@ from caphound.capslock_adapter import TenantData, load_tenant
 from caphound.opengraph import _resolved, build_graph, count_unresolved_principals
 from tests.conftest import (AUTH_STRENGTH_ID, CA_ADMIN_TEMPLATE, CA_WRITER_NO_READ_SP, CA_WRITER_SP,
                             DELEGATED_CLIENT_SP, DELETED_GROUP, GA_TEMPLATE, GRP_EXCLUDE_MFA, KNP_NETWORK_ID,
-                            LOC_ONPREM_POLICY_ID, SP_OBJECT_ID, TENANT,
+                            LOC_ONPREM_POLICY_ID, SP_APP_ID, SP_OBJECT_ID, TENANT,
                             UNKNOWN_APP_ID, USER_BREAKGLASS, WORKLOAD_SP)
 
 KIND = re.compile(r"^[A-Za-z0-9_]+$")
@@ -65,6 +65,15 @@ def test_app_edges_use_sp_object_id(roadrecon_db):
     assert pol2["properties"]["unresolved_apps"] == [UNKNOWN_APP_ID]
     assert pol2["properties"]["state"] == "report-only"
     assert pol2["properties"]["grant_controls"] == ["Mfa"]
+
+
+def test_app_id_lookup_ignores_case():
+    from caphound.capslock_adapter import RawPolicy
+    detail = {"Conditions": {"Applications": {"Include": [{"Applications": [SP_APP_ID.upper()]}]}}}
+    tenant = TenantData(TENANT, [RawPolicy("p", "p", detail)], [], {SP_APP_ID: SP_OBJECT_ID})
+    g = build_graph(tenant)
+    assert _ends(g, "CAAppIncludedIn", SP_OBJECT_ID.upper()) == {"P"}
+    assert g["graph"]["nodes"][0]["properties"]["unresolved_apps"] == []
 
 
 def test_auth_strength_and_requires_mfa(roadrecon_db):
