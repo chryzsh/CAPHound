@@ -56,3 +56,15 @@ def test_icons_needs_credentials(capsys, monkeypatch):
         monkeypatch.delenv(var, raising=False)
     assert main(["icons", "--url", "http://127.0.0.1:8080"]) == 1
     assert "--token-id" in capsys.readouterr().err
+
+
+def test_unreachable_server_fails_cleanly(capsys, monkeypatch):
+    import urllib.error
+    import urllib.request
+
+    def refuse(*args, **kwargs):
+        raise urllib.error.URLError("connection refused")
+    monkeypatch.setattr(urllib.request, "urlopen", refuse)
+    assert main(["icons", "--url", "http://127.0.0.1:8080", "--token-id", "tid", "--token-key", "key"]) == 1
+    err = capsys.readouterr().err
+    assert "cannot reach http://127.0.0.1:8080" in err and "key" not in err.replace("token-key", "")

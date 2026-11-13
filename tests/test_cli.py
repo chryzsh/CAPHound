@@ -47,3 +47,21 @@ def test_db_without_tenant_id_fails_cleanly(tmp_path, capsys):
     assert main(["export", "--db", db, "-o", str(out)]) == 1
     assert "no tenant ID" in capsys.readouterr().err
     assert not out.exists()
+
+
+def test_file_that_is_not_a_database_fails_cleanly(tmp_path, capsys):
+    empty = tmp_path / "empty.db"
+    empty.write_bytes(b"")
+    text = tmp_path / "text.db"
+    text.write_text("this is not a database")
+    for db in (empty, text):
+        assert main(["export", "--db", str(db), "-o", str(tmp_path / "o.json")]) == 1
+        err = capsys.readouterr().err
+        assert err.count("\n") == 1 and "cannot read" in err and "SELECT" not in err
+
+
+def test_missing_egress_file_fails_cleanly(roadrecon_db, tmp_path, capsys):
+    out = tmp_path / "out.json"
+    assert main(["export", "--db", roadrecon_db, "--egress", str(tmp_path / "nope.csv"), "-o", str(out)]) == 1
+    err = capsys.readouterr().err
+    assert "nope.csv" in err and "Traceback" not in err

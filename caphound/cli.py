@@ -5,6 +5,9 @@ import argparse
 import json
 import os
 import sys
+import urllib.error
+
+from sqlalchemy.exc import DatabaseError
 
 from caphound.capslock_adapter import load_tenant
 from caphound.egress import load_egress
@@ -32,10 +35,19 @@ def main(argv=None) -> int:
                      help="output ZIP (default: caphound-queries.zip)")
     args = parser.parse_args(argv)
 
-    if args.command == "icons":
-        return _icons(args)
-    if args.command == "queries":
-        return _queries(args)
+    run = {"icons": _icons, "queries": _queries, "export": _export}[args.command]
+    try:
+        return run(args)
+    except urllib.error.URLError as err:
+        print(f"[!] cannot reach {args.url}: {err.reason}", file=sys.stderr)
+    except DatabaseError as err:
+        print(f"[!] cannot read {args.db} as a roadrecon database: {err.orig}", file=sys.stderr)
+    except OSError as err:
+        print(f"[!] {err}", file=sys.stderr)
+    return 1
+
+
+def _export(args) -> int:
     if not os.path.isfile(args.db):
         print(f"[!] database not found: {args.db}", file=sys.stderr)
         return 1
