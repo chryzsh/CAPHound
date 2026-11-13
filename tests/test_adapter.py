@@ -1,0 +1,36 @@
+from caphound.capslock_adapter import load_tenant
+from tests.conftest import (AUTH_STRENGTH_ID, CA_ADMIN_TEMPLATE, CA_WRITER_NO_READ_SP, CA_WRITER_SP,
+                            DELETED_WRITER_SP, GA_TEMPLATE, KNP_NETWORK_ID, LOC_ONPREM_POLICY_ID,
+                            POLICY_READER_SP, SP_APP_ID, SP_OBJECT_ID, TENANT, WORKLOAD_APP_ID, WORKLOAD_SP)
+
+
+def test_load_tenant_reads_policies_locations_and_sps(roadrecon_db):
+    t = load_tenant(roadrecon_db)
+    assert t.tenant_id == TENANT
+    assert sorted(p.name for p in t.policies) == [
+        "Block workload identity outside trusted", "MFA for synced admins",
+        "Phishing-resistant MFA for admins", "Require MFA for admins"]
+    assert all(isinstance(p.detail, dict) for p in t.policies)
+    locs = {l.id: l for l in t.locations}
+    assert locs[LOC_ONPREM_POLICY_ID].ip_ranges == ["203.0.113.0/28"]
+    assert locs[LOC_ONPREM_POLICY_ID].trusted is True
+    assert locs[KNP_NETWORK_ID].name == "HQ egress"
+    assert locs[KNP_NETWORK_ID].ip_ranges == ["198.51.100.0/24"]
+    assert t.sp_object_id_by_app_id[SP_APP_ID] == SP_OBJECT_ID
+    assert t.sp_object_id_by_app_id[WORKLOAD_APP_ID] == WORKLOAD_SP
+    assert t.auth_strength_names[AUTH_STRENGTH_ID] == "Contoso FIDO2 only"
+    assert t.auth_strength_names["00000000-0000-0000-0000-000000000004"] == "Phishing-resistant MFA"
+    assert t.known_ids["roles"] == {GA_TEMPLATE, CA_ADMIN_TEMPLATE}
+    assert len(t.known_ids["groups"]) == 2 and len(t.known_ids["users"]) == 1
+
+
+def test_load_tenant_reads_graph_app_permissions(roadrecon_db):
+    perms = load_tenant(roadrecon_db).graph_app_permissions
+    # Only service principals, only the CA-related permissions, and assignments
+    # to deleted service principals still show up here (opengraph filters them).
+    assert perms == {
+        CA_WRITER_SP: ["Policy.Read.All", "Policy.ReadWrite.ConditionalAccess"],
+        CA_WRITER_NO_READ_SP: ["Policy.ReadWrite.ConditionalAccess"],
+        POLICY_READER_SP: ["Policy.Read.All"],
+        DELETED_WRITER_SP: ["Policy.ReadWrite.ConditionalAccess"],
+    }

@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+*.db
+caphound*.json
+caphound*.zip
+*.roadtools_auth
+.roadtools_auth
+azurehound*.json
+review.json
+egress*.csv

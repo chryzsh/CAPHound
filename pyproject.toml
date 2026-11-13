@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=61", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "caphound"
+version = "0.1.0"
+description = "Export Entra ID Conditional Access policies to BloodHound OpenGraph"
+requires-python = ">=3.10"
+dependencies = [
+    "capslock @ git+https://github.com/chryzsh/CAPSlock@dev",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+caphound = "caphound.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["caphound*"]

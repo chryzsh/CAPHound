@@ -1,0 +1,21 @@
+import json
+
+from caphound.cli import main
+
+
+def test_export_with_egress(roadrecon_db, tmp_path, capsys):
+    egress = tmp_path / "egress.csv"
+    egress.write_text("computer,ip\nsrv01.corp.local,203.0.113.5\nsrv02.corp.local,not-an-ip\n,1.2.3.4\n")
+    out = tmp_path / "out.json"
+    assert main(["export", "--db", roadrecon_db, "--egress", str(egress), "-o", str(out)]) == 0
+    g = json.loads(out.read_text())
+    assert [e["kind"] for e in g["graph"]["edges"]].count("CAEgressesFrom") == 1
+    err = capsys.readouterr().err
+    assert err.count("[!]") == 3
+    assert "1 policy references" in err
+    assert "not-an-ip" in err
+
+
+def test_missing_db_fails_cleanly(tmp_path, capsys):
+    assert main(["export", "--db", str(tmp_path / "nope.db"), "-o", str(tmp_path / "o.json")]) == 1
+    assert "not found" in capsys.readouterr().err
