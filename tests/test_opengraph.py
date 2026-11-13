@@ -95,7 +95,7 @@ def test_location_edges(roadrecon_db):
 def test_egress_edges(roadrecon_db):
     g = _graph(roadrecon_db, [("S-1-5-21-1-2-3-1001", "203.0.113.5"),
                               ("srv01.corp.local", "198.51.100.7"),
-                              ("srv02.corp.local", "8.8.8.8")])
+                              ("srv02.corp.local", "192.0.2.8")])
     edges = _edges(g, "CAEgressesFrom")
     assert len(edges) == 2
     by_end = {e["end"]["value"]: e["start"] for e in edges}
@@ -109,6 +109,18 @@ def test_egress_edges(roadrecon_db):
 def test_ipv4_mapped_egress_matches_ipv4_range(roadrecon_db):
     g = _graph(roadrecon_db, [("srv01.corp.local", "::ffff:203.0.113.5")])
     assert [e["end"]["value"] for e in _edges(g, "CAEgressesFrom")] == [LOC_ONPREM_POLICY_ID.upper()]
+
+
+def test_ipv6_egress_matches_only_ipv6_ranges(capsys):
+    from caphound.capslock_adapter import Location
+    tenant = TenantData(TENANT, [], [Location("loc-v4", "Contoso office", True, ["203.0.113.0/28"], []),
+                                     Location("loc-v6", "Contoso office IPv6", True, ["2001:db8::/32", "bad-range"], [])],
+                        {})
+    g = build_graph(tenant, [("srv01.corp.local", "2001:db8::5"), ("srv02.corp.local", "203.0.113.5"),
+                             ("srv03.corp.local", "2001:dc8::5")])
+    ends = {e["start"]["property_matchers"][0]["value"]: e["end"]["value"] for e in _edges(g, "CAEgressesFrom")}
+    assert ends == {"SRV01.CORP.LOCAL": "LOC-V6", "SRV02.CORP.LOCAL": "LOC-V4"}
+    assert "skipping bad range 'bad-range'" in capsys.readouterr().err
 
 
 def test_ca_modify_edges_from_roles(roadrecon_db):

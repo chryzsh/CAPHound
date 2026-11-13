@@ -6,7 +6,7 @@ from tests.conftest import build_db
 
 def test_export_with_egress(roadrecon_db, tmp_path, capsys):
     egress = tmp_path / "egress.csv"
-    egress.write_text("computer,ip\nsrv01.corp.local,203.0.113.5\nsrv02.corp.local,not-an-ip\n,1.2.3.4\n")
+    egress.write_text("computer,ip\nsrv01.corp.local,203.0.113.5\nsrv02.corp.local,not-an-ip\n,192.0.2.4\n")
     out = tmp_path / "out.json"
     assert main(["export", "--db", roadrecon_db, "--egress", str(egress), "-o", str(out)]) == 0
     g = json.loads(out.read_text())
