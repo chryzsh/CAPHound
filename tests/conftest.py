@@ -162,6 +162,14 @@ def build_db(directory, with_tenant=True) -> str:
     return str(path)
 
 
+def add_rows(db_path, rows) -> None:
+    """Add extra rows to a database that build_db wrote."""
+    session = sessionmaker(bind=rdb.init(False, dburl=f"sqlite:///{db_path}"))()
+    session.add_all(rows)
+    session.commit()
+    session.close()
+
+
 @pytest.fixture
 def roadrecon_db(tmp_path):
     return build_db(tmp_path)

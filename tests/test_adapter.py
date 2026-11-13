@@ -1,5 +1,9 @@
+import json
+
+from roadtools.roadlib.metadef import database as rdb
+
 from caphound.capslock_adapter import load_tenant
-from tests.conftest import (AUTH_STRENGTH_ID, CA_ADMIN_TEMPLATE, CA_WRITER_NO_READ_SP, CA_WRITER_SP,
+from tests.conftest import (add_rows, AUTH_STRENGTH_ID, CA_ADMIN_TEMPLATE, CA_WRITER_NO_READ_SP, CA_WRITER_SP,
                             DELETED_WRITER_SP, GA_TEMPLATE, KNP_NETWORK_ID, LOC_ONPREM_POLICY_ID,
                             POLICY_READER_SP, SP_APP_ID, SP_OBJECT_ID, TENANT, WORKLOAD_APP_ID, WORKLOAD_SP)
 
@@ -34,3 +38,22 @@ def test_load_tenant_reads_graph_app_permissions(roadrecon_db):
         POLICY_READER_SP: ["Policy.Read.All"],
         DELETED_WRITER_SP: ["Policy.ReadWrite.ConditionalAccess"],
     }
+
+
+def test_unreadable_policies_are_reported(roadrecon_db, capsys):
+    add_rows(roadrecon_db, [
+        rdb.Policy(objectId="pol-empty", displayName="Contoso empty detail", policyType=18, policyDetail=[]),
+        rdb.Policy(objectId="pol-bad", displayName="Contoso bad detail", policyType=18, policyDetail=["{not json"]),
+        rdb.Policy(objectId="pol-list", displayName="Contoso list detail", policyType=18, policyDetail=["[]"]),
+        rdb.Policy(objectId="pol-two", displayName="Contoso two details", policyType=18,
+                   policyDetail=[json.dumps({"State": "Enabled"}), json.dumps({"State": "Disabled"})]),
+    ])
+    t = load_tenant(roadrecon_db)
+    names = [p.name for p in t.policies]
+    assert len(names) == 5 and "Contoso two details" in names
+    assert next(p for p in t.policies if p.name == "Contoso two details").detail == {"State": "Enabled"}
+    err = capsys.readouterr().err
+    assert "3 policies left out" in err
+    for name in ("Contoso empty detail", "Contoso bad detail", "Contoso list detail"):
+        assert name in err
+    assert "Contoso two details: 2 detail documents" in err

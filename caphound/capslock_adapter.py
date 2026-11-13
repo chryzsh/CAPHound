@@ -2,6 +2,7 @@
 
 Keep it that way, so the exporter can move into CAPSlock later.
 """
+import sys
 from dataclasses import dataclass, field
 
 from CAPSlock.db import get_session, load_capolicies, parse_policy_details
@@ -101,10 +102,21 @@ def load_tenant(db_path: str) -> TenantData:
     try:
         tenant = session.query(TenantDetail.objectId).first()
         policies = []
+        skipped = []
         for pol in load_capolicies(session):
+            name = pol.displayName or pol.objectId
+            details = [d for d in parse_policy_details(pol) if isinstance(d, dict)]
+            if not details:
+                skipped.append(name)
+                continue
             # A policy row normally holds one detail document.
-            for detail in parse_policy_details(pol)[:1]:
-                policies.append(RawPolicy(pol.objectId, pol.displayName or pol.objectId, detail))
+            if len(details) > 1:
+                print(f"[!] {name}: {len(details)} detail documents, only the first is exported",
+                      file=sys.stderr)
+            policies.append(RawPolicy(pol.objectId, name, details[0]))
+        if skipped:
+            print(f"[!] {len(skipped)} policies left out, no readable policy detail: "
+                  f"{', '.join(skipped)}", file=sys.stderr)
         sps = {str(app_id).lower(): oid for oid, app_id in
                session.query(ServicePrincipal.objectId, ServicePrincipal.appId).all()
                if app_id and oid}
