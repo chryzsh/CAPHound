@@ -19,3 +19,22 @@ def test_export_with_egress(roadrecon_db, tmp_path, capsys):
 def test_missing_db_fails_cleanly(tmp_path, capsys):
     assert main(["export", "--db", str(tmp_path / "nope.db"), "-o", str(tmp_path / "o.json")]) == 1
     assert "not found" in capsys.readouterr().err
+
+
+def test_egress_with_bom_is_read(roadrecon_db, tmp_path, capsys):
+    egress = tmp_path / "egress.csv"
+    egress.write_text("computer,ip\nsrv01.corp.local,203.0.113.5\n", encoding="utf-8-sig")
+    out = tmp_path / "out.json"
+    assert main(["export", "--db", roadrecon_db, "--egress", str(egress), "-o", str(out)]) == 0
+    g = json.loads(out.read_text())
+    assert [e["kind"] for e in g["graph"]["edges"]].count("CAEgressesFrom") == 1
+    assert "row skipped" not in capsys.readouterr().err
+
+
+def test_egress_with_bad_header_fails_cleanly(roadrecon_db, tmp_path, capsys):
+    egress = tmp_path / "egress.csv"
+    egress.write_text("host,address\nsrv01.corp.local,203.0.113.5\n")
+    out = tmp_path / "out.json"
+    assert main(["export", "--db", roadrecon_db, "--egress", str(egress), "-o", str(out)]) == 1
+    assert "header must be computer,ip" in capsys.readouterr().err
+    assert not out.exists()

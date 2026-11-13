@@ -40,7 +40,11 @@ def main(argv=None) -> int:
         print(f"[!] database not found: {args.db}", file=sys.stderr)
         return 1
     tenant = load_tenant(args.db)
-    egress = load_egress(args.egress) if args.egress else []
+    try:
+        egress = load_egress(args.egress) if args.egress else []
+    except ValueError as err:
+        print(f"[!] {err}", file=sys.stderr)
+        return 1
     graph = build_graph(tenant, egress)
     unresolved = count_unresolved_principals(graph)
     if unresolved:
