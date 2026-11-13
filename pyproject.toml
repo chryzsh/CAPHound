@@ -7,6 +7,9 @@ name = "caphound"
 version = "0.1.0"
 description = "Export Entra ID Conditional Access policies to BloodHound OpenGraph"
 requires-python = ">=3.10"
+readme = "README.md"
+license = { text = "GPL-3.0-or-later" }
+authors = [{ name = "chryzsh" }]
 dependencies = [
     # Imported directly: roadtools for the roadrecon database model, sqlalchemy for its errors.
     "roadtools",

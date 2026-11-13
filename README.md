@@ -90,3 +90,7 @@ BloodHound CE fails a query that names an edge kind it has never seen, with the 
 
 - [CAPSlock](https://github.com/rbnroot/CAPSlock) by Lee Robinson ([rbnroot](https://github.com/rbnroot)), and the SpecterOps post [Stop the CAP: Making Entra ID Conditional Access Make Sense Offline](https://specterops.io/blog/2026/02/17/stop-the-cap-making-entra-id-conditional-access-make-sense-offline/).
 - [ROADtools](https://github.com/dirkjanm/ROADtools) by Dirk-jan Mollema.
+
+## Licence
+
+GPL-3.0-or-later, the same as CAPSlock. See [LICENSE](LICENSE).
