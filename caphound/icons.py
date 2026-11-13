@@ -6,9 +6,11 @@ import base64
 import datetime
 import hashlib
 import hmac
+import ipaddress
 import json
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 
 COLOR = "#0B4F94"
@@ -33,8 +35,23 @@ def sign(method: str, path: str, body: bytes, token_id: str, token_key: str, now
             "Signature": base64.b64encode(digest).decode()}
 
 
+def _is_loopback(host: str) -> bool:
+    if host.lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
 class Client:
     def __init__(self, url: str, token_id=None, token_key=None, jwt=None):
+        parts = urllib.parse.urlsplit(url)
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            raise ValueError(f"the URL must start with http:// or https://: {url}")
+        if jwt and parts.scheme == "http" and not _is_loopback(parts.hostname):
+            print(f"[!] the JWT goes to {parts.hostname} over plain HTTP, where anyone on the "
+                  "network path can read it. Use https or an API token.", file=sys.stderr)
         self.url = url.rstrip("/")
         self.token_id, self.token_key, self.jwt = token_id, token_key, jwt
 

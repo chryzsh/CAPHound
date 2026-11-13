@@ -84,7 +84,11 @@ def _icons(args) -> int:
     if not args.jwt and not (args.token_id and args.token_key):
         print("[!] give --token-id and --token-key, or --jwt", file=sys.stderr)
         return 1
-    client = Client(args.url, args.token_id, args.token_key, args.jwt)
+    try:
+        client = Client(args.url, args.token_id, args.token_key, args.jwt)
+    except ValueError as err:
+        print(f"[!] {err}", file=sys.stderr)
+        return 1
     return 1 if apply_icons(client, color=args.color) else 0
 
 

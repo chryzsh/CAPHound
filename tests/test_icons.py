@@ -4,7 +4,9 @@ import hashlib
 import hmac
 
 from caphound.cli import main
-from caphound.icons import ICONS, apply_icons, icon_config, sign
+import pytest
+
+from caphound.icons import ICONS, Client, apply_icons, icon_config, sign
 
 
 class FakeClient:
@@ -68,3 +70,22 @@ def test_unreachable_server_fails_cleanly(capsys, monkeypatch):
     assert main(["icons", "--url", "http://127.0.0.1:8080", "--token-id", "tid", "--token-key", "key"]) == 1
     err = capsys.readouterr().err
     assert "cannot reach http://127.0.0.1:8080" in err and "key" not in err.replace("token-key", "")
+
+
+def test_only_http_and_https_urls_are_accepted(capsys):
+    for url in ("file:///etc/hosts", "ftp://bloodhound.contoso.com", "bloodhound.contoso.com:8080"):
+        with pytest.raises(ValueError):
+            Client(url, jwt="token")
+    assert main(["icons", "--url", "file:///etc/hosts", "--jwt", "token"]) == 1
+    assert "http:// or https://" in capsys.readouterr().err
+
+
+def test_jwt_over_plain_http_gives_a_warning(capsys):
+    Client("http://bloodhound.contoso.com:8080", jwt="token")
+    err = capsys.readouterr().err
+    assert "plain HTTP" in err and "token" not in err.replace("API token", "")
+    for url, creds in (("http://127.0.0.1:8080", {"jwt": "token"}), ("http://localhost:8080", {"jwt": "token"}),
+                       ("http://[::1]:8080", {"jwt": "token"}), ("https://bloodhound.contoso.com", {"jwt": "token"}),
+                       ("http://bloodhound.contoso.com:8080", {"token_id": "tid", "token_key": "key"})):
+        Client(url, **creds)
+        assert capsys.readouterr().err == ""
