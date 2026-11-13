@@ -68,10 +68,11 @@ def _export(args) -> int:
         print(f"[!] {unresolved} policy references to users, groups, roles or service principals "
               "not found in roadrecon (deleted objects?). No edges written for them; see the "
               "unresolved_* properties on CAPolicy nodes.", file=sys.stderr)
+    policies = sum("CAPolicy" in n["kinds"] for n in graph["graph"]["nodes"])
     with open(args.output, "w") as fh:
         json.dump(graph, fh, indent=2)
     print(f"[+] {len(graph['graph']['nodes'])} nodes, {len(graph['graph']['edges'])} edges "
-          f"from {len(tenant.policies)} policies -> {args.output}")
+          f"from {policies} policies -> {args.output}")
     modify = [e for e in graph["graph"]["edges"] if e["kind"] == "CACanModify"]
     if modify:
         writers = {e["start"]["value"] for e in modify}

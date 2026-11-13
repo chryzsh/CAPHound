@@ -148,6 +148,21 @@ def test_ca_modify_needs_roadrecon_objects():
     assert _edges(build_graph(tenant), "CACanModify") == []
 
 
+def test_odd_policy_shape_skips_only_that_policy(capsys):
+    from caphound.capslock_adapter import RawPolicy
+    good = {"State": "Enabled", "Controls": [{"Control": ["Mfa"]}]}
+    tenant = TenantData(TENANT, [RawPolicy("bad-1", "Contoso odd controls", {"Controls": ["Mfa"]}),
+                                 RawPolicy("bad-2", "Contoso odd users", {"Conditions": {"Users": {"Include": ["All"]}}}),
+                                 RawPolicy("good", "Contoso MFA", good)],
+                        [], {}, {}, {"roles": {GA_TEMPLATE}})
+    g = build_graph(tenant)
+    assert [n["id"] for n in g["graph"]["nodes"]] == ["GOOD"]
+    # No CACanModify edge to a policy that has no node.
+    assert {e["end"]["value"] for e in _edges(g, "CACanModify")} == {"GOOD"}
+    err = capsys.readouterr().err
+    assert err.count("policy left out") == 2 and "Contoso odd controls" in err
+
+
 def test_output_is_valid_opengraph(roadrecon_db):
     g = _graph(roadrecon_db, [("srv01.corp.local", "198.51.100.7")])
     for n in g["graph"]["nodes"]:

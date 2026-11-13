@@ -147,12 +147,19 @@ def build_graph(tenant, egress=None) -> dict:
         "countries": loc.countries, "tenantid": tenant.tenant_id.upper()}}
         for loc in tenant.locations]
     location_ids = {n["id"] for n in nodes}
-    edges = []
+    edges, policy_ids = [], []
     for policy in tenant.policies:
-        node, policy_edges = _policy_graph(policy, tenant, location_ids)
+        try:
+            node, policy_edges = _policy_graph(policy, tenant, location_ids)
+        except (AttributeError, TypeError, ValueError) as err:
+            # One policy with an unexpected shape must not stop the others.
+            print(f"[!] {policy.name}: unexpected policy format, policy left out "
+                  f"({type(err).__name__}: {err})", file=sys.stderr)
+            continue
         nodes.append(node)
         edges += policy_edges
-    edges += _modify_edges(tenant, [p.id.upper() for p in tenant.policies])
+        policy_ids.append(node["id"])
+    edges += _modify_edges(tenant, policy_ids)
     edges += _egress_edges(tenant, egress or [])
     # No metadata.source_kind: BloodHound adds the source kind to both ends of
     # every edge, which would tag the existing AzureHound and SharpHound nodes.
