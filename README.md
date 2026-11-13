@@ -32,7 +32,7 @@ uv pip install -e .
 source .venv/bin/activate
 ```
 
-This installs `caphound` and `roadrecon` into `.venv`. CAPHound uses the [chryzsh/CAPSlock](https://github.com/chryzsh/CAPSlock) fork, branch `dev`, to parse the policies. Install from a clone: `caphound queries` reads the `queries/` folder of the repo.
+This installs `caphound` and `roadrecon` into `.venv`. CAPHound uses the [chryzsh/CAPSlock](https://github.com/chryzsh/CAPSlock) fork to parse the policies, pinned in `pyproject.toml` to a commit on the `dev` branch. Install from a clone: `caphound queries` reads the `queries/` folder of the repo.
 
 ## Getting started
 
