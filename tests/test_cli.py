@@ -1,6 +1,7 @@
 import json
 
 from caphound.cli import main
+from tests.conftest import build_db
 
 
 def test_export_with_egress(roadrecon_db, tmp_path, capsys):
@@ -37,4 +38,12 @@ def test_egress_with_bad_header_fails_cleanly(roadrecon_db, tmp_path, capsys):
     out = tmp_path / "out.json"
     assert main(["export", "--db", roadrecon_db, "--egress", str(egress), "-o", str(out)]) == 1
     assert "header must be computer,ip" in capsys.readouterr().err
+    assert not out.exists()
+
+
+def test_db_without_tenant_id_fails_cleanly(tmp_path, capsys):
+    db = build_db(tmp_path, with_tenant=False)
+    out = tmp_path / "out.json"
+    assert main(["export", "--db", db, "-o", str(out)]) == 1
+    assert "no tenant ID" in capsys.readouterr().err
     assert not out.exists()

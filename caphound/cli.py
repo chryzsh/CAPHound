@@ -40,6 +40,11 @@ def main(argv=None) -> int:
         print(f"[!] database not found: {args.db}", file=sys.stderr)
         return 1
     tenant = load_tenant(args.db)
+    if not tenant.tenant_id:
+        # AZRole node IDs are <template ID>@<tenant ID>, so they need the tenant ID.
+        print(f"[!] no tenant ID in {args.db} (the TenantDetails table is empty). "
+              "Run roadrecon gather again.", file=sys.stderr)
+        return 1
     try:
         egress = load_egress(args.egress) if args.egress else []
     except ValueError as err:

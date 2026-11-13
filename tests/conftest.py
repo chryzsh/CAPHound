@@ -138,12 +138,13 @@ def _graph_permissions():
     ]
 
 
-def build_db(directory) -> str:
+def build_db(directory, with_tenant=True) -> str:
     """Write the synthetic roadrecon database to directory and return its path."""
     path = directory / "roadrecon.db"
     engine = rdb.init(True, dburl=f"sqlite:///{path}")
     session = sessionmaker(bind=engine)()
-    session.add(rdb.TenantDetail(objectId=TENANT, displayName="Contoso"))
+    if with_tenant:
+        session.add(rdb.TenantDetail(objectId=TENANT, displayName="Contoso"))
     session.add(rdb.ServicePrincipal(objectId=SP_OBJECT_ID, appId=SP_APP_ID, displayName="Azure Portal"))
     session.add(rdb.ServicePrincipal(objectId=WORKLOAD_SP, appId=WORKLOAD_APP_ID,
                                      displayName="Contoso sync app"))
