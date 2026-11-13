@@ -97,6 +97,11 @@ def test_egress_edges(roadrecon_db):
         "property_matchers": [{"key": "name", "operator": "equals", "value": "SRV01.CORP.LOCAL"}]}
 
 
+def test_ipv4_mapped_egress_matches_ipv4_range(roadrecon_db):
+    g = _graph(roadrecon_db, [("srv01.corp.local", "::ffff:203.0.113.5")])
+    assert [e["end"]["value"] for e in _edges(g, "CAEgressesFrom")] == [LOC_ONPREM_POLICY_ID.upper()]
+
+
 def test_ca_modify_edges_from_roles(roadrecon_db):
     g = _graph(roadrecon_db)
     policies = {"POL-1", "POL-2", "POL-3", "POL-4"}

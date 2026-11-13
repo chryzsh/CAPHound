@@ -109,6 +109,8 @@ def _egress_edges(tenant, egress):
     edges = []
     for computer, ip in egress:
         addr = ipaddress.ip_address(ip)
+        # ::ffff:203.0.113.10 is the IPv4 address 203.0.113.10.
+        addr = getattr(addr, "ipv4_mapped", None) or addr
         for loc_id, ranges in nets.items():
             if any(addr.version == n.version and addr in n for n in ranges):
                 edges.append(_edge("CAEgressesFrom", _computer(computer), _by_id(loc_id, "CANamedLocation")))
