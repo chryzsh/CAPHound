@@ -10,8 +10,25 @@ from caphound.queries import QUERY_DIR, parse_query
 
 # Kinds the exporter can write. CACanModify and CAEgressesFrom are not in EDGE.
 CA_KINDS = set(EDGE.values()) | {"CACanModify", "CAEgressesFrom", "CAPolicy", "CANamedLocation"}
-# Properties that BloodHound sets itself.
-BLOODHOUND_PROPERTIES = {"system_tags"}
+# Properties that BloodHound or AzureHound set, not CAPHound.
+BLOODHOUND_PROPERTIES = {"system_tags", "tenantid", "templateid", "isassignabletorole"}
+
+# Entra role template IDs for roles that can add group members. Copied from BloodHound
+# packages/go/analysis/azure/post.go (AddMemberAllGroupsTargetRoles and
+# AddMemberGroupNotRoleAssignableTargetRoles) at commit 4c2330396d2b.
+ADD_MEMBER_ROLES_ANY_GROUP = [
+    "62e90394-69f5-4237-9190-012177145e10",  # Global Administrator
+    "e8611ab8-c189-46e8-94e1-60213ab1f814",  # Privileged Role Administrator
+]
+ADD_MEMBER_ROLES_NOT_ROLE_ASSIGNABLE = [
+    "fdd7a751-b60b-444a-984c-02652fe8fa1c",  # Groups Administrator
+    "9360feb5-f418-4baa-8175-e2a00bac4301",  # Directory Writers
+    "45d8d3c5-c802-45c6-b32a-1d70b5e1e86e",  # Identity Governance Administrator
+    "fe930be7-5e62-47db-91af-98c3a49a38b1",  # User Administrator
+    "3a2c62db-5318-420d-8d74-23affee5d9d5",  # Intune Administrator
+    "b5a8dcf3-09d5-43a9-a639-8e29ef291470",  # Knowledge Administrator
+    "744ec460-397e-42ad-a462-8b3f9747a02c",  # Knowledge Manager
+]
 
 
 def test_parse_query_splits_comment_header(tmp_path):
@@ -70,6 +87,28 @@ def test_queries_filter_only_on_exported_properties(roadrecon_db):
             used |= set(re.findall(r"(\w+)\s*:", inline))
         unknown = used - exported - BLOODHOUND_PROPERTIES
         assert not unknown, f"{name}: properties not exported: {sorted(unknown)}"
+
+
+def test_group_control_queries_use_the_bloodhound_role_lists():
+    # Queries 02 and 03 add PIM eligible role holders. Both must carry the same two role lists,
+    # and only the second list may depend on the group not being role-assignable.
+    bodies = dict(_query_bodies())
+    for name in ("02-control-of-excluded-groups.cypher", "03-control-of-included-groups.cypher"):
+        body = bodies[name]
+        assert "AZRoleEligible" in body, name
+        lists = [re.findall(r"'([0-9a-f-]{36})'", m) for m in re.findall(r"templateid IN \[([^\]]*)\]", body)]
+        assert lists == [ADD_MEMBER_ROLES_ANY_GROUP, ADD_MEMBER_ROLES_NOT_ROLE_ASSIGNABLE], name
+        any_group, not_role_assignable = body.split("OR (")[1:]
+        assert "isassignabletorole" not in any_group, name
+        assert "coalesce(g.isassignabletorole, false) = false" in not_role_assignable, name
+        assert body.count("x.tenantid = g.tenantid") == 2, name
+        assert "NOT coalesce(c.system_tags, '') CONTAINS 'admin_tier_0'" in body, name
+
+
+def test_no_query_uses_union():
+    # BloodHound CE rejects UNION ("oC_Union rule is not supported").
+    for name, body in _query_bodies():
+        assert not re.search(r"\bUNION\b", body, re.IGNORECASE), name
 
 
 def test_kind_check_catches_a_typo():
