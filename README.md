@@ -10,7 +10,7 @@ CAPHound adds these node and edge kinds:
 |------|------|---------|
 | `CAPolicy` | Node | A CA policy. |
 | `CANamedLocation` | Node | A named location. |
-| `CAMFAScope` | Node | An app scope CAPHound checks MFA coverage for (All apps, Azure management). |
+| `CAMFAScope` | Node | An app scope CAPHound checks MFA coverage for (Any app, Azure management). |
 | `CAIncludedIn`, `CAExcludedFrom` | Edge | A user, group, role or service principal is in or out of a policy. |
 | `CAAppIncludedIn`, `CAAppExcludedFrom` | Edge | A target app is in or out of a policy. |
 | `CALocationIncludedIn`, `CALocationExcludedFrom` | Edge | A named location is in or out of a policy. |
@@ -94,22 +94,23 @@ A single exclusion is one edge in the graph, but "is this user covered by no enf
 
 CAPHound reports two scopes, defined in `caphound/coverage.py`:
 
-- **All apps**: the user can reach at least one app without MFA.
+- **Any app**: the user can reach at least one app without MFA. The name is "Any app" because one excluded app is enough; it does not mean every app is open. The `CANoMFA` edge reason names the excluded app when a blanket policy covers every app but one.
 - **Azure management** (app `797f4846-ba00-4fd7-ba43-dac1f8f63013`): the user can reach the portal, ARM and `az` without MFA.
 
 A policy covers a user for a scope only when all of these hold:
 
 - It is enforced and requires MFA: state on and `requires_mfa`, the same test the other MFA queries use. Report-only and off policies never cover.
-- Its app targeting covers the scope. For **All apps**, the policy must target all apps and exclude none, because one excluded app is a way in without MFA. For a named scope, the policy must target that app (or all apps) and not exclude it.
+- Its app targeting covers the scope. For **Any app**, the policy must target all apps and exclude none, because one excluded app is a way in without MFA. For a named scope, the policy must target that app (or all apps) and not exclude it.
 - It includes the user: all users, directly, through a group (including nested groups), or through a directory role (including roles held through a role-assignable group).
 - It does not exclude the user by any of those means.
 - Its conditions are not ones an attacker can avoid.
 
 Conditions are read from the attacker's point of view:
 
-- **Device platform and client app**: spoofable, so any such condition makes the policy avoidable, including an all-platforms or all-client-apps policy that only excludes some of them.
+- **Device platform**: a platform is asserted by the client, so it is spoofable. Include All with no exclusion covers every platform and is not avoidable. Include All with an exclusion, or a specific platform list, is avoidable (the attacker claims a platform the policy does not cover).
+- **Client app types**: an unset condition (the common case) or one set to all client apps catches every sign-in and is not avoidable. A specific subset is avoidable.
 - **Locations**: a policy scoped to specific locations is avoided by signing in from elsewhere. A policy on all locations that excludes some is avoided only when the attacker owns an excluded location. Mark owned locations with `--owned-location`. An `AllTrusted` exclusion is avoidable when any owned location is trusted.
-- **Device filter**: treated as an avoidable include filter. roadrecon does not keep the filter mode, and an include filter is the common case, so CAPHound does not assume the filter catches the attacker's device.
+- **Device filter**: the filter mode is kept. An include-mode filter applies only to matching devices, so the attacker uses a non-matching device. An exclude-mode filter applies to every device except matching ones; it is reported as avoidable too, because the attacker can often present a matching device, and the reason says so.
 - **User actions, auth contexts, sign-in risk, user risk**: these already set `requires_mfa` false in the policy parser, so such a policy does not count as covering a normal sign-in.
 
 These condition choices are conservative: they can mark a policy that really covers as avoidable, which over-reports a gap rather than hiding one.
