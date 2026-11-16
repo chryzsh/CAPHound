@@ -36,6 +36,15 @@ def test_existing_kinds_are_updated_and_new_kinds_created():
     assert put == {"config": {"icon": {"type": "font-awesome", "name": "shield-halved", "color": "#0B4F94"}}}
 
 
+def test_camfascope_uses_a_renderable_icon():
+    # BloodHound CE resolves a custom-node icon by name with Font Awesome
+    # findIconDefinition; "user-shield" does not resolve in its icon set and
+    # renders blank. CAMFAScope uses "lock", the name BloodHound's own AZKeyVault
+    # kind uses, so it is known to render.
+    assert ICONS["CAMFAScope"] == "lock"
+    assert ICONS["CAMFAScope"] != "user-shield"
+
+
 def test_failure_is_counted():
     class Denied(FakeClient):
         def request(self, method, path, payload=None):

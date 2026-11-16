@@ -14,10 +14,16 @@ import urllib.parse
 import urllib.request
 
 COLOR = "#0B4F94"
+# BloodHound CE resolves a custom-node icon by name at render time with Font
+# Awesome findIconDefinition({prefix: "fas", iconName}); a name it cannot resolve
+# yields no icon. "user-shield" does not resolve in BloodHound CE's icon set, so
+# CAMFAScope used "lock", the name BloodHound's own AZKeyVault kind uses, which is
+# known to render. The POST/PUT to /api/v2/custom-nodes does not validate the
+# name, so a bad one still reports success.
 ICONS = {
     "CAPolicy": "shield-halved",
     "CANamedLocation": "location-dot",
-    "CAMFAScope": "user-shield",
+    "CAMFAScope": "lock",
     "CAPHound": "shield-dog",
 }
 
