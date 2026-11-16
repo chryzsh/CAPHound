@@ -17,6 +17,7 @@ COLOR = "#0B4F94"
 ICONS = {
     "CAPolicy": "shield-halved",
     "CANamedLocation": "location-dot",
+    "CAMFAScope": "user-shield",
     "CAPHound": "shield-dog",
 }
 

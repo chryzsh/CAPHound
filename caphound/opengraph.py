@@ -2,6 +2,7 @@
 import ipaddress
 import sys
 
+from caphound.coverage import SCOPES, uncovered_scopes
 from caphound.policy import parse_policy
 
 TAG = "CAPHound"
@@ -136,15 +137,65 @@ def _modify_edges(tenant, policy_ids):
             for start, props in writers for pid in policy_ids]
 
 
+def _resolve_owned(tenant, tokens):
+    """Match --owned-location tokens (a named location name or ID) to location IDs.
+
+    Returns (owned location IDs lowercase, owned_trusted). owned_trusted is true
+    when any owned location is trusted. Warns on a token that matches nothing."""
+    by_id = {loc.id.lower(): loc for loc in tenant.locations}
+    by_name = {}
+    for loc in tenant.locations:
+        by_name.setdefault(loc.name.lower(), loc)
+    owned = set()
+    for token in tokens or []:
+        key = token.strip().lower()
+        loc = by_id.get(key) or by_name.get(key)
+        if loc:
+            owned.add(loc.id.lower())
+        else:
+            print(f"[!] --owned-location {token!r}: no named location with that name or ID",
+                  file=sys.stderr)
+    owned_trusted = any(loc.trusted for loc in tenant.locations if loc.id.lower() in owned)
+    return owned, owned_trusted
+
+
+def _mfa_coverage(tenant, owned_ids, owned_trusted):
+    """Scope nodes and the CANoMFA edges from enabled, uncovered users to them.
+
+    Disabled accounts (accountEnabled false in roadrecon) get no edge: they are
+    not a sign-in an attacker can use. A user with no accountEnabled value counts
+    as enabled."""
+    named_refs = []
+    for policy in tenant.policies:
+        try:
+            named_refs.append((policy.name, parse_policy(policy.detail)))
+        except (AttributeError, TypeError, ValueError):
+            continue  # a malformed policy is already reported when its node is built
+    scope_node_id = {scope.key: f"CAMFASCOPE-{scope.key.upper()}" for scope in SCOPES}
+    nodes = [{"id": scope_node_id[scope.key], "kinds": ["CAMFAScope", TAG], "properties": {
+        "name": f"No enforced MFA: {scope.name}", "scope": scope.app_id or "all",
+        "tenantid": tenant.tenant_id.upper()}} for scope in SCOPES]
+    edges = []
+    for user in tenant.users:
+        if not user.enabled:
+            continue
+        for scope, reason in uncovered_scopes(user, named_refs, owned_ids, owned_trusted).items():
+            edges.append(_edge("CANoMFA", _by_id(user.object_id.upper(), "AZUser"),
+                               _by_id(scope_node_id[scope.key], "CAMFAScope"), {"reason": reason}))
+    return nodes, edges
+
+
 def count_unresolved_principals(graph: dict) -> int:
     return sum(len(n["properties"].get(f"unresolved_{attr}", []))
                for n in graph["graph"]["nodes"] for attr, _ in PRINCIPALS)
 
 
-def build_graph(tenant, egress=None) -> dict:
+def build_graph(tenant, egress=None, owned_locations=None) -> dict:
+    owned_ids, owned_trusted = _resolve_owned(tenant, owned_locations)
     nodes = [{"id": loc.id.upper(), "kinds": ["CANamedLocation", TAG], "properties": {
         "name": loc.name, "trusted": loc.trusted, "ip_ranges": loc.ip_ranges,
-        "countries": loc.countries, "tenantid": tenant.tenant_id.upper()}}
+        "countries": loc.countries, "owned": loc.id.lower() in owned_ids,
+        "tenantid": tenant.tenant_id.upper()}}
         for loc in tenant.locations]
     location_ids = {n["id"] for n in nodes}
     edges, policy_ids = [], []
@@ -161,6 +212,10 @@ def build_graph(tenant, egress=None) -> dict:
         policy_ids.append(node["id"])
     edges += _modify_edges(tenant, policy_ids)
     edges += _egress_edges(tenant, egress or [])
+    if tenant.users:
+        mfa_nodes, mfa_edges = _mfa_coverage(tenant, owned_ids, owned_trusted)
+        nodes += mfa_nodes
+        edges += mfa_edges
     # No metadata.source_kind: BloodHound adds the source kind to both ends of
     # every edge, which would tag the existing AzureHound and SharpHound nodes.
     # CAPHound's own nodes carry the CAPHound kind in their kinds list instead.

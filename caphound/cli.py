@@ -22,6 +22,9 @@ def main(argv=None) -> int:
     exp = sub.add_parser("export", help="Write CA policies as BloodHound OpenGraph JSON")
     exp.add_argument("--db", default="roadrecon.db", help="roadrecon database (default: roadrecon.db)")
     exp.add_argument("--egress", help="CSV with header computer,ip for computers you control")
+    exp.add_argument("--owned-location", action="append", metavar="NAME_OR_ID", dest="owned_location",
+                     help="named location the attacker controls (name or ID); repeatable. Used when "
+                          "deciding MFA coverage: a policy that excludes an owned location is avoidable.")
     exp.add_argument("-o", "--output", default="caphound.json", help="output file (default: caphound.json)")
     ico = sub.add_parser("icons", help="Set BloodHound CE icons for the CAPHound node kinds")
     ico.add_argument("--url", required=True, help="BloodHound base URL, for example http://127.0.0.1:8080")
@@ -62,7 +65,7 @@ def _export(args) -> int:
     except ValueError as err:
         print(f"[!] {err}", file=sys.stderr)
         return 1
-    graph = build_graph(tenant, egress)
+    graph = build_graph(tenant, egress, args.owned_location)
     unresolved = count_unresolved_principals(graph)
     if unresolved:
         print(f"[!] {unresolved} policy references to users, groups, roles or service principals "
@@ -77,6 +80,10 @@ def _export(args) -> int:
     if modify:
         writers = {e["start"]["value"] for e in modify}
         print(f"[+] {len(modify)} CACanModify edges from {len(writers)} roles and service principals")
+    nomfa = [e for e in graph["graph"]["edges"] if e["kind"] == "CANoMFA"]
+    if nomfa:
+        users = {e["start"]["value"] for e in nomfa}
+        print(f"[+] {len(nomfa)} CANoMFA edges: {len(users)} users reach some scope without enforced MFA")
     return 0
 
 
