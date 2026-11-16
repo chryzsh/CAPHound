@@ -19,8 +19,8 @@
 // predicate over a var-length path, so the AD-start label is how the SyncedToEntraUser hop is
 // required.
 //
-// Needs SharpHound (AD) data. The pattern names AD edge kinds directly; in an Entra-only graph
-// those kinds are absent and BloodHound answers "unable to map kinds". HasSession and AdminTo are
+// Needs SharpHound (AD) data. The AD edge kinds in the pattern are built into BloodHound, so an
+// Entra-only graph gives no rows, not an "unable to map kinds" error. HasSession and AdminTo are
 // left out on purpose: they are credential-theft-by-presence edges, not direct control of the
 // synced account, and they explode the search; add them if you want that breadth. allShortestPaths
 // and the *1..5 bound keep it fast. The second MATCH names CANoMFA only after a tier zero user with
