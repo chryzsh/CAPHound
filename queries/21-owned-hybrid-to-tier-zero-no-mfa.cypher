@@ -12,7 +12,7 @@
 // once. AddKeyCredentialLink (shadow credentials) and control of the AD account object work the
 // same way once the identity is synced.
 //
-// Separate from query 19: query 19 starts at owned AZUser or AZServicePrincipal and follows only
+// Separate from query 19: query 19 starts at an owned Entra node (AZBase) and follows only
 // Entra edges, so it never sees an owned AD account. Starting at s:Base here forces the path to
 // reach the AZUser through SyncedToEntraUser (the only AD-to-Entra edge), so query 21 never
 // duplicates query 19's cloud-only paths. BloodHound CE has no list comprehensions or any()
