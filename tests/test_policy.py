@@ -57,6 +57,7 @@ def test_controls_state_and_conditions():
     assert refs.grant_controls == ["Mfa"]
     assert refs.session_controls == ["AppEnforced", "SignInFrequency"]
     assert refs.client_types == ["Browser"] and refs.platforms == ["Android"]
+    assert refs.platforms_exclude == []
 
 
 def test_state_mapping():
@@ -127,7 +128,11 @@ def test_device_filter_is_exported_and_keeps_requires_mfa():
     by_filter = _scoped({"Devices": {"Filter": {"Mode": "exclude", "Rule": "device.isCompliant -eq True"}}})
     by_block = _scoped({"Devices": {"Include": [{"DeviceRule": "device.trustType -eq \"ServerAD\""}]}})
     assert by_filter.has_device_filter is True and by_block.has_device_filter is True
+    # The filter mode is kept: an explicit exclude filter, and the block form as include.
+    assert by_filter.device_filter_mode == "exclude"
+    assert by_block.device_filter_mode == "include"
     assert by_filter.requires_mfa is True
     plain = _scoped({})
-    assert plain.has_device_filter is False and plain.requires_mfa is True
+    assert plain.has_device_filter is False and plain.device_filter_mode == ""
+    assert plain.requires_mfa is True
     assert plain.user_actions == plain.auth_contexts == plain.signin_risks == plain.user_risks == []

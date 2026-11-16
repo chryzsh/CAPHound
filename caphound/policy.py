@@ -32,6 +32,7 @@ class PolicyRefs:
     session_controls: list = field(default_factory=list)
     state: str = "unknown"
     platforms: list = field(default_factory=list)
+    platforms_exclude: list = field(default_factory=list)
     client_types: list = field(default_factory=list)
     auth_strength_ids: list = field(default_factory=list)
     user_actions: list = field(default_factory=list)
@@ -39,6 +40,7 @@ class PolicyRefs:
     signin_risks: list = field(default_factory=list)
     user_risks: list = field(default_factory=list)
     has_device_filter: bool = False
+    device_filter_mode: str = ""  # "include", "exclude", or "" when there is no filter
     requires_mfa: bool = False
 
 
@@ -59,11 +61,20 @@ def _values(blocks: list, key: str) -> list:
     return [v for blk in blocks for v in (blk.get(key) or [])]
 
 
-def _has_device_filter(cond: dict) -> bool:
+def _device_filter(cond: dict) -> tuple:
+    """(has_filter, mode). mode is "include", "exclude", or "".
+
+    A Devices.Filter carries an explicit Mode. The older Devices.Include[].DeviceRule
+    form has no mode and always means "only matching devices", so it is include-mode.
+    """
     devices = cond.get("Devices") or {}
-    if ((devices.get("Filter") or {}).get("Rule") or "").strip():
-        return True
-    return any((blk.get("DeviceRule") or "").strip() for blk in devices.get("Include") or [])
+    flt = devices.get("Filter") or {}
+    if (flt.get("Rule") or "").strip():
+        mode = (flt.get("Mode") or "").strip().lower()
+        return True, (mode if mode in ("include", "exclude") else "include")
+    if any((blk.get("DeviceRule") or "").strip() for blk in devices.get("Include") or []):
+        return True, "include"
+    return False, ""
 
 
 def parse_policy(detail: dict) -> PolicyRefs:
@@ -106,7 +117,7 @@ def parse_policy(detail: dict) -> PolicyRefs:
     refs.auth_contexts = [a for a in acrs if a not in refs.user_actions]
     refs.signin_risks = _values(_blocks(cond, "SignInRisks", "Include"), "SignInRisks")
     refs.user_risks = _values(_blocks(cond, "UserRisks", "Include"), "UserRisks")
-    refs.has_device_filter = _has_device_filter(cond)
+    refs.has_device_filter, refs.device_filter_mode = _device_filter(cond)
     # A policy for a user action, an authentication context or a risk level
     # applies to few sign-ins, so its MFA control is not a general MFA requirement.
     narrow = bool(acrs or refs.signin_risks or refs.user_risks)
@@ -124,5 +135,6 @@ def parse_policy(detail: dict) -> PolicyRefs:
             refs.requires_mfa = True
     refs.session_controls += detail.get("SessionControls") or []
     refs.platforms = _values(_blocks(cond, "Platforms", "Include"), "Platforms")
+    refs.platforms_exclude = _values(_blocks(cond, "Platforms", "Exclude"), "Platforms")
     refs.client_types = _values(_blocks(cond, "ClientTypes", "Include"), "ClientTypes")
     return refs
