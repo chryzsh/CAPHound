@@ -30,6 +30,29 @@ def test_metadata_and_nodes(roadrecon_db):
     assert kinds[KNP_NETWORK_ID.upper()] == ["CANamedLocation", "CAPHound"]
 
 
+def test_only_caphound_nodes_get_the_caphound_kind(roadrecon_db):
+    # BloodHound adds metadata.source_kind to both ends of every edge, and merges
+    # the kind of an edge endpoint into the node it matches. So the CAPHound kind
+    # must reach BloodHound only through the kinds list of CAPHound's own nodes.
+    own_kinds = {"CAPolicy", "CANamedLocation", "CAMFAScope"}
+    g = _graph(roadrecon_db, [("S-1-5-21-1-2-3-1001", "203.0.113.5")])
+    assert set(g) == {"graph"}
+    own_ids = set()
+    for n in g["graph"]["nodes"]:
+        assert n["kinds"][0] in own_kinds and n["kinds"][1:] == ["CAPHound"]
+        own_ids.add(n["id"])
+    foreign = set()
+    for e in g["graph"]["edges"]:
+        for end in (e["start"], e["end"]):
+            if end["kind"] in own_kinds:
+                assert end["value"] in own_ids
+            else:
+                assert end["value"] not in own_ids
+                foreign.add(end["kind"])
+    # AzureHound and SharpHound nodes are edge endpoints only, never nodes in the file.
+    assert foreign == {"AZUser", "AZGroup", "AZRole", "AZServicePrincipal", "Computer"}
+
+
 def test_principal_edges(roadrecon_db):
     g = _graph(roadrecon_db)
     grp = [e for e in _edges(g, "CAExcludedFrom") if e["start"]["value"] == GRP_EXCLUDE_MFA.upper()]
