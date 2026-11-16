@@ -35,7 +35,44 @@ source .venv/bin/activate
 
 This installs `caphound` and `roadrecon`. Install from a clone, because `caphound queries` reads the repo's `queries/` folder.
 
-See [docs/usage.md](docs/usage.md) for usage, MFA coverage and the queries.
+## Getting started
+
+1. Collect the tenant with roadrecon. Any member user can do this.
+
+   ```bash
+   roadrecon auth -u alice@contoso.com
+   roadrecon gather
+   ```
+
+2. Export the policies to OpenGraph JSON.
+
+   ```bash
+   caphound export --db roadrecon.db -o caphound.json
+   ```
+
+3. In BloodHound CE, upload `caphound.json` with your AzureHound data under **Quick Upload**.
+
+4. Set the node icons with an API token from **My Profile** > **API Key Management**.
+
+   ```bash
+   caphound icons --url http://127.0.0.1:8080 --token-id <id> --token-key <key>
+   ```
+
+5. Build the saved queries, then import the zip under **Explore** > **Cypher** > **Saved Queries** > **Import**.
+
+   ```bash
+   caphound queries -o caphound-queries.zip
+   ```
+
+## Options
+
+- `roadrecon auth --help` lists other sign-in methods, such as `--device-code`.
+- `caphound export --egress egress.csv` adds `CAEgressesFrom` edges from computers you control to the named locations they connect from. The CSV has the header `computer,ip`, and each computer is a SID or an FQDN, for example `WS01.CONTOSO.LOCAL,203.0.113.10`.
+- `caphound export --owned-location "Office HQ"` marks a named location you control, by name or ID. Repeat it for several locations. The MFA coverage check then treats a policy that excludes that location as avoidable.
+- `caphound icons --jwt <token>` uses a JWT instead of an API token. You can also set `BH_TOKEN_ID` and `BH_TOKEN_KEY`.
+- `caphound icons --color` changes the icon colour.
+
+See [docs/usage.md](docs/usage.md) for how MFA coverage works and notes on the queries.
 
 ## Credits
 
