@@ -213,6 +213,16 @@ def test_exclude_mode_device_filter_is_avoidable_with_reason():
     assert "exclude-mode device filter" in result[ANY_APP]
 
 
+def test_device_rule_in_exclude_block_is_exclude_mode():
+    # roadrecon's shape for "all devices except those matching the rule".
+    refs = _mfa(_all_users_all_apps({"Devices": {
+        "Include": [{"DeviceRule": "All"}],
+        "Exclude": [{"DeviceRule": "device.displayName -startsWith \"FABRIKAM-KIOSK\""}]}}))
+    result = _uncovered(_user(), refs)
+    assert set(result) == {ANY_APP, AZURE}
+    assert "exclude-mode device filter" in result[ANY_APP]
+
+
 def test_any_app_reason_names_excluded_app():
     refs = _mfa({"Applications": {"Include": [{"Applications": ["All"]}],
                                   "Exclude": [{"Applications": [LOC_HOTEL]}]},

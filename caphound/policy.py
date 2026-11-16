@@ -74,19 +74,31 @@ def _platforms(cond: dict, side: str) -> list:
             for v in (blk.get("DevicePlatforms") or blk.get("Platforms") or [])]
 
 
+def _device_rules(devices: dict, side: str) -> list:
+    """The filter rules on one side. "All" is a placeholder for every device, not a rule."""
+    rules = [(blk.get("DeviceRule") or "").strip() for blk in devices.get(side) or []]
+    return [r for r in rules if r and r.lower() != "all"]
+
+
 def _device_filter(cond: dict) -> tuple:
     """(has_filter, mode). mode is "include", "exclude", or "".
 
-    A Devices.Filter carries an explicit Mode. The older Devices.Include[].DeviceRule
-    form has no mode and always means "only matching devices", so it is include-mode.
+    A Devices.Filter carries an explicit Mode. roadrecon stores the filter as
+    DeviceRule blocks instead, and the side that holds the rule gives the mode:
+
+    - Include[].DeviceRule = <rule>: only matching devices, include-mode.
+    - Include[].DeviceRule = "All" with Exclude[].DeviceRule = <rule>: every
+      device except matching ones, exclude-mode.
     """
     devices = cond.get("Devices") or {}
     flt = devices.get("Filter") or {}
     if (flt.get("Rule") or "").strip():
         mode = (flt.get("Mode") or "").strip().lower()
         return True, (mode if mode in ("include", "exclude") else "include")
-    if any((blk.get("DeviceRule") or "").strip() for blk in devices.get("Include") or []):
+    if _device_rules(devices, "Include"):
         return True, "include"
+    if _device_rules(devices, "Exclude"):
+        return True, "exclude"
     return False, ""
 
 

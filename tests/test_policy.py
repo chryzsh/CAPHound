@@ -149,9 +149,19 @@ def test_device_filter_is_exported_and_keeps_requires_mfa():
     by_filter = _scoped({"Devices": {"Filter": {"Mode": "exclude", "Rule": "device.isCompliant -eq True"}}})
     by_block = _scoped({"Devices": {"Include": [{"DeviceRule": "device.trustType -eq \"ServerAD\""}]}})
     assert by_filter.has_device_filter is True and by_block.has_device_filter is True
-    # The filter mode is kept: an explicit exclude filter, and the block form as include.
+    # The filter mode is kept: an explicit exclude filter, and a rule in Include as include.
     assert by_filter.device_filter_mode == "exclude"
     assert by_block.device_filter_mode == "include"
+    # roadrecon's exclude form: Include holds "All" and the rule is in Exclude.
+    by_exclude_block = _scoped({"Devices": {
+        "Include": [{"DeviceRule": "All"}],
+        "Exclude": [{"DeviceRule": "device.displayName -startsWith \"CONTOSO-PAW\""}]}})
+    assert by_exclude_block.has_device_filter is True
+    assert by_exclude_block.device_filter_mode == "exclude"
+    assert by_exclude_block.requires_mfa is True
+    # "All" alone is every device, so there is no filter.
+    all_devices = _scoped({"Devices": {"Include": [{"DeviceRule": "All"}]}})
+    assert all_devices.has_device_filter is False and all_devices.device_filter_mode == ""
     assert by_filter.requires_mfa is True
     plain = _scoped({})
     assert plain.has_device_filter is False and plain.device_filter_mode == ""
