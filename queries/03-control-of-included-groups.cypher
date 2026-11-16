@@ -2,8 +2,9 @@
 // Removing a user from such a group takes the user out of the policy's scope.
 // Each hit is two paths: the group with its policy, and the principal with what gives it control.
 // AZAddMembers and AZOwns are direct control of the group. BloodHound post-processing already
-// gives AZAddMembers to active holders of the Entra roles that can change group members. CAPHound
-// adds principals that are only PIM eligible (AZRoleEligible) for one of those roles. That path
+// gives AZAddMembers to active holders of the Entra roles that can change group members. This query
+// also matches principals that are only PIM eligible for one of those roles, through the
+// AZRoleEligible edge that AzureHound collects. CAPHound does not write that edge. That path
 // ends at the role, in the tenant of the group. The role lists are template IDs taken from
 // BloodHound packages/go/analysis/azure/post.go at commit 4c2330396d2b. First list, any group:
 // Global Administrator, Privileged Role Administrator. Second list, only groups that are not

@@ -4,7 +4,7 @@
 // so plain members of the group do not show up, which also skips roles assigned through groups.
 // Roles: BloodHound post-processing gives AZAddMembers straight to active holders of the roles
 // that can add group members, so those are one hop. AZHasRole and AZRoleEligible (PIM eligible,
-// added by CAPHound) lead to a role, and from there only edges that start at the role continue,
+// collected by AzureHound) lead to a role, and from there only edges that start at the role continue,
 // such as AZResetPassword and AZAddOwner. BloodHound has no edge from a role to a group, so a
 // principal that is only eligible for a role that can add group members has no path here.
 // Query 02 lists those.
