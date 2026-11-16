@@ -112,8 +112,16 @@ def test_named_location_exclusion_is_avoidable_only_when_owned():
     assert "excluded named location" in result[ANY_APP]
 
 
+def _platforms(include, exclude=None):
+    # roadrecon's shape: DevicePlatforms.<side>[].DevicePlatforms.
+    cond = {"Include": [{"DevicePlatforms": include}]}
+    if exclude:
+        cond["Exclude"] = [{"DevicePlatforms": exclude}]
+    return _mfa(_all_users_all_apps({"DevicePlatforms": cond}))
+
+
 def test_platform_limited_policy_is_avoidable():
-    refs = _mfa(_all_users_all_apps({"Platforms": {"Include": [{"Platforms": ["Android"]}]}}))
+    refs = _platforms(["Android", "iOS"])
     result = _uncovered(_user(), refs)
     assert set(result) == {ANY_APP, AZURE}
     assert "device platform" in result[ANY_APP]
@@ -174,14 +182,11 @@ def test_client_app_names_match_without_case():
 
 def test_all_platforms_no_exclusion_covers():
     # Include All platforms with no exclusion catches every platform, not avoidable.
-    refs = _mfa(_all_users_all_apps({"Platforms": {"Include": [{"Platforms": ["All"]}]}}))
-    assert _uncovered(_user(), refs) == {}
+    assert _uncovered(_user(), _platforms(["All"])) == {}
 
 
 def test_all_platforms_with_exclusion_is_avoidable():
-    refs = _mfa(_all_users_all_apps({"Platforms": {"Include": [{"Platforms": ["All"]}],
-                                                   "Exclude": [{"Platforms": ["Windows"]}]}}))
-    result = _uncovered(_user(), refs)
+    result = _uncovered(_user(), _platforms(["All"], exclude=["Android", "iOS"]))
     assert set(result) == {ANY_APP, AZURE}
     assert "excluded platform" in result[ANY_APP]
 

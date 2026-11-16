@@ -47,7 +47,7 @@ def test_controls_state_and_conditions():
             "ServicePrincipals": {"Include": [{"ServicePrincipals": [SP1]}]},
             "ClientTypes": {"Include": [{"ClientTypes": ["Browser", "Native"]}],
                             "Exclude": [{"ClientTypes": ["EasSupported"]}]},
-            "Platforms": {"Include": [{"Platforms": ["Android"]}]},
+            "DevicePlatforms": {"Include": [{"DevicePlatforms": ["Android"]}]},
         },
         "Controls": [{"Control": ["Mfa"], "SessionControls": ["AppEnforced"]}],
         "SessionControls": ["SignInFrequency"],
@@ -60,6 +60,25 @@ def test_controls_state_and_conditions():
     assert refs.client_types == ["Browser", "Native"] and refs.platforms == ["Android"]
     assert refs.client_types_exclude == ["EasSupported"]
     assert refs.platforms_exclude == []
+
+
+def test_device_platforms_include_and_exclude():
+    refs = parse_policy({"Conditions": {"DevicePlatforms": {
+        "Include": [{"DevicePlatforms": ["All"]}],
+        "Exclude": [{"DevicePlatforms": ["Android", "iOS"]}]}}})
+    assert refs.platforms == ["All"]
+    assert refs.platforms_exclude == ["Android", "iOS"]
+
+
+def test_graph_style_platforms_key_is_a_fallback():
+    refs = parse_policy({"Conditions": {"Platforms": {
+        "Include": [{"Platforms": ["All"]}], "Exclude": [{"Platforms": ["Linux"]}]}}})
+    assert refs.platforms == ["All"] and refs.platforms_exclude == ["Linux"]
+    # roadrecon's key wins when both are present.
+    both = parse_policy({"Conditions": {
+        "Platforms": {"Include": [{"Platforms": ["Linux"]}]},
+        "DevicePlatforms": {"Include": [{"DevicePlatforms": ["Windows"]}]}}})
+    assert both.platforms == ["Windows"] and both.platforms_exclude == []
 
 
 def test_state_mapping():

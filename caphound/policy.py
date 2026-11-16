@@ -62,6 +62,18 @@ def _values(blocks: list, key: str) -> list:
     return [v for blk in blocks for v in (blk.get(key) or [])]
 
 
+def _platforms(cond: dict, side: str) -> list:
+    """Device platforms on one side ("Include" or "Exclude").
+
+    roadrecon stores them as DevicePlatforms.<side>[].DevicePlatforms, with the
+    values All, Android, iOS, Windows, macOS, Linux and WindowsPhone. Like
+    CAPSlock, fall back to the Graph-style Platforms key when that one is absent.
+    """
+    name = "DevicePlatforms" if cond.get("DevicePlatforms") else "Platforms"
+    return [v for blk in _blocks(cond, name, side)
+            for v in (blk.get("DevicePlatforms") or blk.get("Platforms") or [])]
+
+
 def _device_filter(cond: dict) -> tuple:
     """(has_filter, mode). mode is "include", "exclude", or "".
 
@@ -135,8 +147,8 @@ def parse_policy(detail: dict) -> PolicyRefs:
         if (controls or strengths) and all(c in MFA_CONTROLS for c in controls) and not narrow:
             refs.requires_mfa = True
     refs.session_controls += detail.get("SessionControls") or []
-    refs.platforms = _values(_blocks(cond, "Platforms", "Include"), "Platforms")
-    refs.platforms_exclude = _values(_blocks(cond, "Platforms", "Exclude"), "Platforms")
+    refs.platforms = _platforms(cond, "Include")
+    refs.platforms_exclude = _platforms(cond, "Exclude")
     # roadrecon keeps Entra's internal client type names (Browser, Native,
     # EasSupported, LegacyImap, ...). client_apps.py maps them to Graph groups.
     refs.client_types = _values(_blocks(cond, "ClientTypes", "Include"), "ClientTypes")
