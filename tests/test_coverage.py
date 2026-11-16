@@ -9,9 +9,11 @@ from caphound.loader import UserInfo, load_tenant
 from caphound.opengraph import build_graph
 from caphound.policy import parse_policy
 
-ALL_APPS, AZURE = SCOPES  # ("all apps", "azure management")
+ANY_APP, AZURE = SCOPES  # ("any app", "azure management")
 
 TENANT = "22222222-2222-2222-2222-222222222222"
+SCOPE_ANY = f"CAMFASCOPE-ANY@{TENANT.upper()}"
+SCOPE_AZURE = f"CAMFASCOPE-AZURE@{TENANT.upper()}"
 EXCH_ADMIN = "29232cdf-9323-42fd-ade2-1d097af3e4de"
 GRP_MFA_EXCLUSION = "a0000000-0000-0000-0000-000000000001"
 GRP_CONTRACTORS = "a0000000-0000-0000-0000-000000000002"
@@ -59,8 +61,8 @@ def test_direct_user_exclusion_leaves_user_uncovered():
     refs = _mfa(_all_users_all_apps({"Users": {"Include": [{"Users": ["All"]}],
                                                "Exclude": [{"Users": [U_BREAKGLASS]}]}}))
     result = _uncovered(_user(oid=U_BREAKGLASS), refs)
-    assert set(result) == {ALL_APPS, AZURE}
-    assert "named user" in result[ALL_APPS]
+    assert set(result) == {ANY_APP, AZURE}
+    assert "named user" in result[ANY_APP]
     # Another user is still covered by the same policy.
     assert _uncovered(_user(oid=U_ALICE), refs) == {}
 
@@ -69,8 +71,8 @@ def test_group_exclusion_leaves_member_uncovered():
     refs = _mfa(_all_users_all_apps({"Users": {"Include": [{"Users": ["All"]}],
                                                "Exclude": [{"Groups": [GRP_MFA_EXCLUSION]}]}}))
     member = _user(oid=U_DAVE, groups=[GRP_MFA_EXCLUSION])
-    assert set(_uncovered(member, refs)) == {ALL_APPS, AZURE}
-    assert "group membership" in _uncovered(member, refs)[ALL_APPS]
+    assert set(_uncovered(member, refs)) == {ANY_APP, AZURE}
+    assert "group membership" in _uncovered(member, refs)[ANY_APP]
     assert _uncovered(_user(oid=U_ALICE), refs) == {}
 
 
@@ -78,15 +80,15 @@ def test_role_exclusion_leaves_role_holder_uncovered():
     refs = _mfa(_all_users_all_apps({"Users": {"Include": [{"Users": ["All"]}],
                                                "Exclude": [{"Roles": [EXCH_ADMIN]}]}}))
     holder = _user(oid=U_FRANK, roles=[EXCH_ADMIN])
-    assert set(_uncovered(holder, refs)) == {ALL_APPS, AZURE}
-    assert "directory role" in _uncovered(holder, refs)[ALL_APPS]
+    assert set(_uncovered(holder, refs)) == {ANY_APP, AZURE}
+    assert "directory role" in _uncovered(holder, refs)[ANY_APP]
 
 
 def test_location_include_only_is_avoidable():
     refs = _mfa(_all_users_all_apps({"Locations": {"Include": [{"Locations": [LOC_HQ]}]}}))
     result = _uncovered(_user(), refs)
-    assert set(result) == {ALL_APPS, AZURE}
-    assert "specific locations" in result[ALL_APPS]
+    assert set(result) == {ANY_APP, AZURE}
+    assert "specific locations" in result[ANY_APP]
 
 
 def test_all_trusted_exclusion_covers_without_owned_trusted_location():
@@ -95,8 +97,8 @@ def test_all_trusted_exclusion_covers_without_owned_trusted_location():
     assert _uncovered(_user(), refs) == {}
     # With a trusted location the attacker owns, the exclusion is avoidable.
     result = _uncovered(_user(), refs, owned_trusted=True)
-    assert set(result) == {ALL_APPS, AZURE}
-    assert "trusted location" in result[ALL_APPS]
+    assert set(result) == {ANY_APP, AZURE}
+    assert "trusted location" in result[ANY_APP]
 
 
 def test_named_location_exclusion_is_avoidable_only_when_owned():
@@ -104,27 +106,73 @@ def test_named_location_exclusion_is_avoidable_only_when_owned():
                                                    "Exclude": [{"Locations": [LOC_HQ]}]}}))
     assert _uncovered(_user(), refs) == {}
     result = _uncovered(_user(), refs, owned=[LOC_HQ])
-    assert set(result) == {ALL_APPS, AZURE}
-    assert "excluded named location" in result[ALL_APPS]
+    assert set(result) == {ANY_APP, AZURE}
+    assert "excluded named location" in result[ANY_APP]
 
 
 def test_platform_limited_policy_is_avoidable():
     refs = _mfa(_all_users_all_apps({"Platforms": {"Include": [{"Platforms": ["Android"]}]}}))
     result = _uncovered(_user(), refs)
-    assert set(result) == {ALL_APPS, AZURE}
-    assert "device platform" in result[ALL_APPS]
+    assert set(result) == {ANY_APP, AZURE}
+    assert "device platform" in result[ANY_APP]
 
 
 def test_client_app_limited_policy_is_avoidable():
     refs = _mfa(_all_users_all_apps({"ClientTypes": {"Include": [{"ClientTypes": ["Browser"]}]}}))
-    assert "client app" in _uncovered(_user(), refs)[ALL_APPS]
+    assert "client app" in _uncovered(_user(), refs)[ANY_APP]
+
+
+def test_all_platforms_no_exclusion_covers():
+    # Include All platforms with no exclusion catches every platform, not avoidable.
+    refs = _mfa(_all_users_all_apps({"Platforms": {"Include": [{"Platforms": ["All"]}]}}))
+    assert _uncovered(_user(), refs) == {}
+
+
+def test_all_platforms_with_exclusion_is_avoidable():
+    refs = _mfa(_all_users_all_apps({"Platforms": {"Include": [{"Platforms": ["All"]}],
+                                                   "Exclude": [{"Platforms": ["Windows"]}]}}))
+    result = _uncovered(_user(), refs)
+    assert set(result) == {ANY_APP, AZURE}
+    assert "excluded platform" in result[ANY_APP]
+
+
+def test_all_client_apps_covers():
+    # "all" client app types catches every sign-in, not avoidable.
+    refs = _mfa(_all_users_all_apps({"ClientTypes": {"Include": [{"ClientTypes": ["all"]}]}}))
+    assert _uncovered(_user(), refs) == {}
+
+
+def test_include_mode_device_filter_is_avoidable():
+    refs = _mfa(_all_users_all_apps(
+        {"Devices": {"Filter": {"Mode": "include", "Rule": "device.trustType -eq \"ServerAD\""}}}))
+    result = _uncovered(_user(), refs)
+    assert set(result) == {ANY_APP, AZURE}
+    assert "include-mode device filter" in result[ANY_APP]
+
+
+def test_exclude_mode_device_filter_is_avoidable_with_reason():
+    refs = _mfa(_all_users_all_apps(
+        {"Devices": {"Filter": {"Mode": "exclude", "Rule": "device.isCompliant -eq True"}}}))
+    result = _uncovered(_user(), refs)
+    assert set(result) == {ANY_APP, AZURE}
+    assert "exclude-mode device filter" in result[ANY_APP]
+
+
+def test_any_app_reason_names_excluded_app():
+    refs = _mfa({"Applications": {"Include": [{"Applications": ["All"]}],
+                                  "Exclude": [{"Applications": [LOC_HOTEL]}]},
+                 "Users": {"Include": [{"Users": ["All"]}]}})
+    result = _uncovered(_user(), refs)
+    assert set(result) == {ANY_APP}
+    assert LOC_HOTEL.lower() in result[ANY_APP]
+    assert "excludes app" in result[ANY_APP]
 
 
 def test_report_only_and_off_policies_never_cover():
     for state in ("Reporting", "EnabledForReportingButNotEnforced", "Disabled"):
         refs = _mfa(_all_users_all_apps(), state=state)
-        assert set(_uncovered(_user(), refs)) == {ALL_APPS, AZURE}
-        assert "no enforced MFA policy" in _uncovered(_user(), refs)[ALL_APPS]
+        assert set(_uncovered(_user(), refs)) == {ANY_APP, AZURE}
+        assert "no enforced MFA policy" in _uncovered(_user(), refs)[ANY_APP]
 
 
 def test_specific_app_policy_covers_that_app_scope_only():
@@ -132,8 +180,8 @@ def test_specific_app_policy_covers_that_app_scope_only():
                  "Users": {"Include": [{"Users": ["All"]}]}})
     result = _uncovered(_user(), refs)
     # Covers Azure management, so only the All apps scope is left uncovered.
-    assert set(result) == {ALL_APPS}
-    assert "no enforced MFA policy" in result[ALL_APPS]
+    assert set(result) == {ANY_APP}
+    assert "no enforced MFA policy" in result[ANY_APP]
 
 
 def test_all_apps_scope_uncovered_when_policy_excludes_an_app():
@@ -143,20 +191,20 @@ def test_all_apps_scope_uncovered_when_policy_excludes_an_app():
     result = _uncovered(_user(), refs)
     # One excluded app means a way in without MFA for the All apps scope, but
     # Azure management is still covered.
-    assert set(result) == {ALL_APPS}
+    assert set(result) == {ANY_APP}
 
 
 def test_guest_handling_follows_special_values():
     excludes_guests = _mfa(_all_users_all_apps(
         {"Users": {"Include": [{"Users": ["All"]}],
                    "Exclude": [{"GuestsOrExternalUsers": {"GuestOrExternalUserTypes": 2}}]}}))
-    assert set(_uncovered(_user(guest=True), excludes_guests)) == {ALL_APPS, AZURE}
+    assert set(_uncovered(_user(guest=True), excludes_guests)) == {ANY_APP, AZURE}
     assert _uncovered(_user(guest=False), excludes_guests) == {}
 
     guests_only = _mfa({"Applications": {"Include": [{"Applications": ["All"]}]},
                         "Users": {"Include": [{"GuestsOrExternalUsers": {"GuestOrExternalUserTypes": 2}}]}})
     assert _uncovered(_user(guest=True), guests_only) == {}
-    assert set(_uncovered(_user(guest=False), guests_only)) == {ALL_APPS, AZURE}
+    assert set(_uncovered(_user(guest=False), guests_only)) == {ANY_APP, AZURE}
 
 
 # --- integration test through the loader and graph builder ---
@@ -235,7 +283,7 @@ def test_loader_expands_nested_groups_and_roles(mfa_db):
 def test_canomfa_edges_cover_every_exclusion_path(mfa_db):
     g = build_graph(load_tenant(mfa_db))
     nomfa = _nomfa(g)
-    both = {"CAMFASCOPE-ALL", "CAMFASCOPE-AZURE"}
+    both = {SCOPE_ANY, SCOPE_AZURE}
     # Direct user, group member, nested group member and role holder are all uncovered.
     assert nomfa[U_BREAKGLASS.upper()] == both
     assert nomfa[U_DAVE.upper()] == both
@@ -248,10 +296,10 @@ def test_canomfa_edges_cover_every_exclusion_path(mfa_db):
 
 def test_scope_nodes_are_emitted(mfa_db):
     nodes = {n["id"]: n for n in build_graph(load_tenant(mfa_db))["graph"]["nodes"]}
-    assert nodes["CAMFASCOPE-ALL"]["kinds"] == ["CAMFAScope", "CAPHound"]
-    assert nodes["CAMFASCOPE-ALL"]["properties"]["scope"] == "all"
-    assert nodes["CAMFASCOPE-AZURE"]["properties"]["scope"] == AZURE_MGMT_APP_ID
-    assert nodes["CAMFASCOPE-AZURE"]["properties"]["tenantid"] == TENANT.upper()
+    assert nodes[SCOPE_ANY]["kinds"] == ["CAMFAScope", "CAPHound"]
+    assert nodes[SCOPE_ANY]["properties"]["scope"] == "any"
+    assert nodes[SCOPE_AZURE]["properties"]["scope"] == AZURE_MGMT_APP_ID
+    assert nodes[SCOPE_AZURE]["properties"]["tenantid"] == TENANT.upper()
 
 
 def test_owned_location_sets_property_and_warns(mfa_db, capsys):

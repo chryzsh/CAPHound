@@ -82,7 +82,8 @@ def _policy_graph(policy, tenant, location_ids):
         "grant_controls": refs.grant_controls, "session_controls": refs.session_controls,
         "include_all_users": refs.include_all_users, "include_all_apps": refs.include_all_apps,
         "special_values": refs.special_values, "platforms": refs.platforms,
-        "client_types": refs.client_types, "requires_mfa": refs.requires_mfa,
+        "client_types": refs.client_types, "platforms_exclude": refs.platforms_exclude,
+        "device_filter_mode": refs.device_filter_mode, "requires_mfa": refs.requires_mfa,
         "user_actions": refs.user_actions, "auth_contexts": refs.auth_contexts,
         "signin_risks": refs.signin_risks, "user_risks": refs.user_risks,
         "has_device_filter": refs.has_device_filter,
@@ -171,10 +172,13 @@ def _mfa_coverage(tenant, owned_ids, owned_trusted):
             named_refs.append((policy.name, parse_policy(policy.detail)))
         except (AttributeError, TypeError, ValueError):
             continue  # a malformed policy is already reported when its node is built
-    scope_node_id = {scope.key: f"CAMFASCOPE-{scope.key.upper()}" for scope in SCOPES}
+    # The scope key is not a globally unique id, so the node id carries the
+    # tenant id the way AZRole node ids do, to keep two tenants from colliding.
+    suffix = tenant.tenant_id.upper()
+    scope_node_id = {scope.key: f"CAMFASCOPE-{scope.key.upper()}@{suffix}" for scope in SCOPES}
     nodes = [{"id": scope_node_id[scope.key], "kinds": ["CAMFAScope", TAG], "properties": {
-        "name": f"No enforced MFA: {scope.name}", "scope": scope.app_id or "all",
-        "tenantid": tenant.tenant_id.upper()}} for scope in SCOPES]
+        "name": f"No enforced MFA: {scope.name}", "scope": scope.app_id or "any",
+        "tenantid": suffix}} for scope in SCOPES]
     edges = []
     for user in tenant.users:
         if not user.enabled:

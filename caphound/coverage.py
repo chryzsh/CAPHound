@@ -37,11 +37,13 @@ class Scope:
     app_id: str | None  # the app this scope checks, or None for "all apps"
 
 
-# The scopes CAPHound reports, defined in one place. "all" asks whether any app
-# at all is reachable without MFA. The named scopes ask about one high-value
-# resource. Keep this list small; add a well-known app id here to report it.
+# The scopes CAPHound reports, defined in one place. "any" asks whether at least
+# one app is reachable without MFA (named "Any app" because one excluded app is
+# enough; it does not mean every app is open). The named scopes ask about one
+# high-value resource. Keep this list small; add a well-known app id here to
+# report it.
 SCOPES = (
-    Scope("all", "All apps", None),
+    Scope("any", "Any app", None),
     Scope("azure", "Azure management", AZURE_MGMT_APP_ID),
 )
 
@@ -103,59 +105,113 @@ def _location_bypass(refs, owned_location_ids, owned_trusted):
     return None
 
 
+def _platform_bypass(refs):
+    """How an attacker avoids the device platform condition, or None.
+
+    A device platform is asserted by the client, so it is spoofable. Include
+    All with no exclusion covers every platform and cannot be avoided. Include
+    All with an exclusion is avoided by claiming the excluded platform. A
+    specific platform include is avoided by claiming a platform not in the list.
+    """
+    include = {str(p).lower() for p in refs.platforms}
+    exclude = {str(p).lower() for p in refs.platforms_exclude}
+    if not include and not exclude:
+        return None
+    covers_all = not include or include == {"all"}
+    if covers_all and not exclude:
+        return None
+    if covers_all and exclude:
+        return "all platforms except some, attacker claims an excluded platform"
+    return "limited to specific device platforms (spoofable)"
+
+
+def _client_bypass(refs):
+    """How an attacker avoids the client app types condition, or None.
+
+    An unset condition (the common case) or one set to all client apps catches
+    every sign-in and cannot be avoided. Any specific subset is avoided by
+    signing in with a client app type the policy does not cover.
+    """
+    include = {str(c).lower() for c in refs.client_types}
+    if not include or "all" in include:
+        return None
+    return "limited to specific client app types (spoofable)"
+
+
+def _device_filter_bypass(refs):
+    """How an attacker avoids the device filter condition, or None."""
+    if not refs.has_device_filter:
+        return None
+    if refs.device_filter_mode == "exclude":
+        # Applies to all devices except those the filter matches. Avoidable only
+        # if the attacker can present a matching device, which is often possible
+        # (a filter on a spoofable attribute), so it is reported as avoidable.
+        return "limited by an exclude-mode device filter (avoidable if the attacker presents a matching device)"
+    return "limited by an include-mode device filter (attacker uses a non-matching device)"
+
+
 def _condition_bypass(refs, owned_location_ids, owned_trusted):
     """How an attacker avoids the policy's conditions, or None.
 
-    Device platform and client app conditions are spoofable, so any such
-    condition is treated as avoidable, including an all-platforms or
-    all-client-apps policy that only excludes some of them (policy.py records
-    both the specific and the all-with-exclusion case in these lists). A device
-    filter is treated as an avoidable include filter: policy.py does not keep the
-    filter mode, and an include filter is the common case, so we cannot assume it
-    catches the attacker's device. These choices can leave a policy that really
-    covers marked as avoidable, which over-reports rather than hides a gap.
+    Device platform, client app and device filter conditions are read from the
+    attacker's point of view. These choices can mark a policy that really covers
+    as avoidable, which over-reports a gap rather than hiding one.
     """
-    if refs.platforms:
-        return "limited by device platform (spoofable)"
-    if refs.client_types:
-        return "limited by client app (spoofable)"
-    if refs.has_device_filter:
-        return "limited by a device filter (avoidable)"
-    return _location_bypass(refs, owned_location_ids, owned_trusted)
+    return (_platform_bypass(refs)
+            or _client_bypass(refs)
+            or _device_filter_bypass(refs)
+            or _location_bypass(refs, owned_location_ids, owned_trusted))
 
 
-def _scope_covered(refs, scope) -> bool:
-    """True if the policy's app targeting covers the scope."""
+def _excluded_app_ids(refs) -> list:
+    ids = sorted(_lower(refs.exclude_apps))
+    ids += [sv.split(":", 1)[1] for sv in refs.special_values if sv.startswith("exclude_apps:")]
+    return ids
+
+
+def _scope_block(refs, scope):
+    """How the policy's app targeting relates to the scope: (covers, reason).
+
+    covers is True when the policy's app scope covers this scope. For the any-app
+    scope, a blanket all-apps policy that excludes some apps does not cover (one
+    excluded app is a way in without MFA) and the reason names the excluded apps.
+    For a named scope, the policy must target that app and not exclude it.
+    """
     excluded_apps = _lower(refs.exclude_apps)
-    has_app_exclusion = bool(refs.exclude_apps) or any(
-        sv.startswith("exclude_apps:") for sv in refs.special_values)
-    if scope.app_id is None:  # all apps: one excluded app is a way in without MFA
-        return refs.include_all_apps and not has_app_exclusion
+    if scope.app_id is None:  # any app
+        if not refs.include_all_apps:
+            return False, None  # not a blanket policy, irrelevant to the any-app scope
+        excluded = _excluded_app_ids(refs)
+        if excluded:
+            return False, "excludes app(s) " + ", ".join(excluded)
+        return True, None
     app = scope.app_id.lower()
     if app in excluded_apps:
-        return False
+        return False, None
     if refs.include_all_apps:
-        return True
-    return app in _lower(refs.include_apps)
+        return True, None
+    return app in _lower(refs.include_apps), None
 
 
 def policy_covers(refs, user, scope, owned_location_ids, owned_trusted):
-    """(covered, reason). reason is set only when the policy targets the scope
-    and includes the user but still fails, so reasons name the near-miss policies
-    an attacker had to get around."""
+    """(covered, reason). reason is set only when the policy is a near-miss for
+    the scope: it includes the user and its app scope is relevant, but it still
+    fails to cover. Reasons name the policies an attacker had to get around."""
     if refs.state != "on" or not refs.requires_mfa:
-        return False, None
-    if not _scope_covered(refs, scope):
         return False, None
     if not _includes_user(refs, user):
         return False, None
+    covers_scope, app_reason = _scope_block(refs, scope)
     excluded = _excludes_user(refs, user)
     if excluded:
-        return False, excluded
+        # A near-miss only if the policy's app scope would otherwise cover.
+        return False, (excluded if covers_scope else None)
     bypass = _condition_bypass(refs, owned_location_ids, owned_trusted)
     if bypass:
-        return False, bypass
-    return True, None
+        return False, (bypass if covers_scope else None)
+    if covers_scope:
+        return True, None
+    return False, app_reason
 
 
 def uncovered_scopes(user, named_refs, owned_location_ids, owned_trusted, scopes=SCOPES):
