@@ -15,7 +15,7 @@ These scripts add a small set of Conditional Access (CA) misconfigurations to a 
 | `demo.erin` | Owner of `app-ca-automation`. Member of `grp-it-admins`. | 03, 15, 16, 17 |
 | `app-ca-automation` | App registration and service principal. Has the Graph application permissions `Policy.ReadWrite.ConditionalAccess` and `Policy.Read.All`, with admin consent. | 15, 16, 17 |
 | `app-legacy-portal` | Resource app excluded from CA001. Owner of the app and its service principal: `demo.bob`. The service principal holds Privileged Authentication Administrator, which can reset the password of any user, Global Administrators included. In BloodHound: `demo.bob` -AZOwns-> service principal -AZHasRole-> role -AZResetPassword-> each Global Administrator. `demo.bob` stays outside tier zero. | 11, 19 |
-| `LOC Office HQ` | Trusted IP named location (`--trusted-cidr`) excluded from CA002. With an egress file that maps an AD computer to an IP in that range, query 04 shows the computer. | 01, 04, 12 |
+| `LOC Office HQ` | Trusted IP named location (`--trusted-cidr`) excluded from CA002. With an egress file that maps an AD computer to an IP in that range, query 04 shows the computer. | 04, 12, 20 |
 | `demo.dave` (AD) | User in a synced OU. In Entra it is a member of `grp-mfa-exclusion`. | 10 |
 | `demo.helpdesk` (AD) | Regular user outside the sync scope. Has Reset Password (ForceChangePassword) on `demo.dave`. | 10 |
 

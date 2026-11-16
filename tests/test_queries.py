@@ -117,6 +117,20 @@ def test_group_control_queries_use_the_bloodhound_role_lists():
         assert "NOT coalesce(c.system_tags, '') CONTAINS 'admin_tier_0'" in body, name
 
 
+def test_queries_01_and_12_split_principals_and_locations():
+    # Query 01 lists the excluded principals and query 12 every excluded named location, so the
+    # two do not overlap. An explicit location exclusion skips the policy whether the location
+    # is trusted or not, so query 12 must not filter on the trusted property.
+    bodies = dict(_query_bodies())
+    q01 = bodies["01-exclusions-from-enforced-mfa.cypher"]
+    q12 = bodies["12-location-exclusions.cypher"]
+    assert re.findall(r"\bCA[A-Z][A-Za-z]*\b", q01) == ["CAPolicy", "CAExcludedFrom"]
+    assert re.findall(r"\bCA[A-Z][A-Za-z]*\b", q12) == ["CAPolicy", "CALocationExcludedFrom"]
+    assert "trusted" not in q12
+    for body in (q01, q12):
+        assert "pol.state = 'on' AND pol.requires_mfa = true" in body
+
+
 def test_no_query_uses_union():
     # BloodHound CE rejects UNION ("oC_Union rule is not supported").
     for name, body in _query_bodies():
