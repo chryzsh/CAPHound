@@ -11,11 +11,9 @@ readme = "README.md"
 license = { text = "GPL-3.0-or-later" }
 authors = [{ name = "chryzsh" }]
 dependencies = [
-    # Imported directly: roadtools for the roadrecon database model, sqlalchemy for its errors.
+    # roadtools for the roadrecon database model, sqlalchemy for the session and its errors.
     "roadtools",
     "sqlalchemy",
-    # Pinned to a commit on the dev branch, so a later change there cannot break new installs.
-    "capslock @ git+https://github.com/chryzsh/CAPSlock@8d5de56b38d673420dddd073f7c0340ccfc063d4",
 ]
 
 [project.optional-dependencies]

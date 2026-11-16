@@ -3,7 +3,7 @@ import re
 import zipfile
 from pathlib import Path
 
-from caphound.capslock_adapter import load_tenant
+from caphound.loader import load_tenant
 from caphound.cli import main
 from caphound.opengraph import EDGE, build_graph
 from caphound.queries import QUERY_DIR, parse_query

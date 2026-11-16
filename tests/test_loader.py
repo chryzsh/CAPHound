@@ -2,7 +2,7 @@ import json
 
 from roadtools.roadlib.metadef import database as rdb
 
-from caphound.capslock_adapter import load_tenant
+from caphound.loader import load_tenant
 from tests.conftest import (add_rows, AUTH_STRENGTH_ID, CA_ADMIN_TEMPLATE, CA_WRITER_NO_READ_SP, CA_WRITER_SP,
                             DELETED_WRITER_SP, GA_TEMPLATE, KNP_NETWORK_ID, LOC_ONPREM_POLICY_ID,
                             POLICY_READER_SP, SP_APP_ID, SP_OBJECT_ID, TENANT, WORKLOAD_APP_ID, WORKLOAD_SP)
@@ -57,3 +57,19 @@ def test_unreadable_policies_are_reported(roadrecon_db, capsys):
     for name in ("Contoso empty detail", "Contoso bad detail", "Contoso list detail"):
         assert name in err
     assert "Contoso two details: 2 detail documents" in err
+
+
+def test_bundled_network_does_not_change_location_trust(roadrecon_db):
+    # A bundled KnownNetworkPolicies entry can reuse a named location's ID without
+    # the trusted category. The named location keeps its own trust.
+    loc_id = "30000000-0000-0000-0000-0000000000c1"
+    add_rows(roadrecon_db, [
+        rdb.Policy(objectId="40000000-0000-0000-0000-0000000000c1", policyIdentifier=loc_id,
+                   displayName="Contoso office", policyType=6,
+                   policyDetail=[json.dumps({"Categories": ["trusted"]})]),
+        rdb.Policy(objectId="40000000-0000-0000-0000-0000000000c2", displayName="Contoso known networks",
+                   policyType=6, policyDetail=[json.dumps({"KnownNetworkPolicies": {
+                       "NetworkId": loc_id, "NetworkName": "Contoso office", "CidrIpRanges": ["192.0.2.0/24"]}})]),
+    ])
+    locs = [l for l in load_tenant(roadrecon_db).locations if l.id == loc_id]
+    assert sorted((l.name, l.trusted) for l in locs) == [("Contoso office", False), ("Contoso office", True)]

@@ -9,7 +9,7 @@ import urllib.error
 
 from sqlalchemy.exc import DatabaseError
 
-from caphound.capslock_adapter import load_tenant
+from caphound.loader import load_tenant
 from caphound.egress import load_egress
 from caphound.icons import COLOR, Client, apply_icons
 from caphound.opengraph import build_graph, count_unresolved_principals

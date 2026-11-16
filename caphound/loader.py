@@ -1,15 +1,22 @@
-"""The only module that talks to CAPSlock and roadtools.
+"""The only module that reads the roadrecon database.
 
-Keep it that way, so the exporter can move into CAPSlock later.
+The policy and named location parsing follows CAPSlock
+(https://github.com/rbnroot/CAPSlock) by Lee Robinson, GPL-3.0-or-later.
 """
+import base64
+import json
+import os
 import sys
+import zlib
 from dataclasses import dataclass, field
 
-from CAPSlock.db import get_session, load_capolicies, parse_policy_details
-from CAPSlock.query import describe_named_locations
+from roadtools.roadlib.metadef import database
 from roadtools.roadlib.metadef.database import (AppRoleAssignment, DirectoryRole, Group, Policy,
                                                 RoleDefinition, ServicePrincipal, TenantDetail, User)
+from sqlalchemy.orm import sessionmaker
 
+CA_POLICY_TYPE = 18
+NAMED_LOCATION_POLICY_TYPE = 6
 AUTH_STRENGTH_POLICY_TYPE = 44
 # Built-in authentication strengths. roadrecon stores only custom ones.
 BUILTIN_AUTH_STRENGTHS = {
@@ -55,15 +62,72 @@ class TenantData:
     graph_app_permissions: dict = field(default_factory=dict)
 
 
-def _locations(session) -> list:
+def get_session(db_path: str):
+    engine = database.init(False, dburl=f"sqlite:///{os.path.abspath(db_path)}")
+    return sessionmaker(bind=engine)()
+
+
+def _parse_details(row) -> list:
+    """Each policyDetail entry of a Policy row, parsed from JSON. Unparseable entries are skipped."""
     out = []
-    for rec in describe_named_locations(session):
-        if rec["id"]:
-            out.append(Location(rec["id"], rec["name"] or rec["id"], bool(rec["is_trusted"]),
-                                list(rec["ip_ranges"]), list(rec["countries"])))
-        for knp in rec["knp_entries"]:
-            out.append(Location(knp["id"], knp["name"], bool(knp["is_trusted"]),
-                                list(knp["ip_ranges"]), []))
+    for raw in row.policyDetail or []:
+        try:
+            out.append(json.loads(raw))
+        except (TypeError, ValueError):
+            pass
+    return out
+
+
+def _is_trusted(categories) -> bool:
+    return "trusted" in [str(c).lower() for c in categories or []]
+
+
+def _decompress_cidrs(compressed: str) -> list:
+    """roadrecon stores IP ranges as base64 of raw deflate of a comma-separated list."""
+    try:
+        raw = zlib.decompress(base64.b64decode(compressed), -zlib.MAX_WBITS)
+    except (ValueError, zlib.error):
+        return []
+    return [c for c in raw.decode().split(",") if c]
+
+
+def _knp_ip_ranges(knp: dict) -> list:
+    out = []
+    for cidr in knp.get("CidrIpRanges") or []:
+        if isinstance(cidr, dict) and cidr.get("CidrIpAddress"):
+            out.append(cidr["CidrIpAddress"])
+        elif isinstance(cidr, str):
+            out.append(cidr)
+    return out
+
+
+def _locations(session) -> list:
+    """Named locations, plus the bundled KnownNetworkPolicies networks inside them.
+
+    The ID is the one CA policies reference: policyIdentifier, with objectId as a fallback.
+    """
+    out = []
+    rows = session.query(Policy).filter(Policy.policyType == NAMED_LOCATION_POLICY_TYPE).all()
+    for row in sorted(rows, key=lambda r: (r.displayName or "").lower()):
+        loc_id = row.policyIdentifier or row.objectId
+        trusted = False
+        ip_ranges, countries, networks = [], [], []
+        for detail in _parse_details(row):
+            if not isinstance(detail, dict):
+                continue
+            trusted = trusted or _is_trusted(detail.get("Categories"))
+            if detail.get("CompressedCidrIpRanges"):
+                ip_ranges = _decompress_cidrs(detail["CompressedCidrIpRanges"])
+            if detail.get("CountryIsoCodes"):
+                countries = list(detail["CountryIsoCodes"])
+            knp = detail.get("KnownNetworkPolicies")
+            if isinstance(knp, dict) and knp.get("NetworkId") and knp.get("NetworkName"):
+                knp_trusted = _is_trusted(knp.get("Categories") or detail.get("Categories"))
+                networks.append(Location(knp["NetworkId"], knp["NetworkName"].strip(), knp_trusted,
+                                         _knp_ip_ranges(knp), []))
+        if loc_id:
+            out.append(Location(loc_id, row.displayName or loc_id, trusted, ip_ranges, countries))
+        out.extend(networks)
     return out
 
 
@@ -103,9 +167,9 @@ def load_tenant(db_path: str) -> TenantData:
         tenant = session.query(TenantDetail.objectId).first()
         policies = []
         skipped = []
-        for pol in load_capolicies(session):
+        for pol in session.query(Policy).filter(Policy.policyType == CA_POLICY_TYPE).all():
             name = pol.displayName or pol.objectId
-            details = [d for d in parse_policy_details(pol) if isinstance(d, dict)]
+            details = [d for d in _parse_details(pol) if isinstance(d, dict)]
             if not details:
                 skipped.append(name)
                 continue

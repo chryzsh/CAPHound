@@ -1,6 +1,6 @@
 import re
 
-from caphound.capslock_adapter import TenantData, load_tenant
+from caphound.loader import TenantData, load_tenant
 from caphound.opengraph import _resolved, build_graph, count_unresolved_principals
 from tests.conftest import (AUTH_STRENGTH_ID, CA_ADMIN_TEMPLATE, CA_WRITER_NO_READ_SP, CA_WRITER_SP,
                             DELEGATED_CLIENT_SP, DELETED_GROUP, GA_TEMPLATE, GRP_EXCLUDE_MFA, KNP_NETWORK_ID,
@@ -68,7 +68,7 @@ def test_app_edges_use_sp_object_id(roadrecon_db):
 
 
 def test_app_id_lookup_ignores_case():
-    from caphound.capslock_adapter import RawPolicy
+    from caphound.loader import RawPolicy
     detail = {"Conditions": {"Applications": {"Include": [{"Applications": [SP_APP_ID.upper()]}]}}}
     tenant = TenantData(TENANT, [RawPolicy("p", "p", detail)], [], {SP_APP_ID: SP_OBJECT_ID})
     g = build_graph(tenant)
@@ -112,7 +112,7 @@ def test_ipv4_mapped_egress_matches_ipv4_range(roadrecon_db):
 
 
 def test_ipv6_egress_matches_only_ipv6_ranges(capsys):
-    from caphound.capslock_adapter import Location
+    from caphound.loader import Location
     tenant = TenantData(TENANT, [], [Location("loc-v4", "Contoso office", True, ["203.0.113.0/28"], []),
                                      Location("loc-v6", "Contoso office IPv6", True, ["2001:db8::/32", "bad-range"], [])],
                         {})
@@ -154,14 +154,14 @@ def test_ca_modify_edges_from_graph_app_permission(roadrecon_db):
 
 
 def test_ca_modify_needs_roadrecon_objects():
-    from caphound.capslock_adapter import RawPolicy
+    from caphound.loader import RawPolicy
     tenant = TenantData("t", [RawPolicy("p", "p", {})], [], {}, {}, {},
                         {"sp-1": ["Policy.ReadWrite.ConditionalAccess"]})
     assert _edges(build_graph(tenant), "CACanModify") == []
 
 
 def test_odd_policy_shape_skips_only_that_policy(capsys):
-    from caphound.capslock_adapter import RawPolicy
+    from caphound.loader import RawPolicy
     good = {"State": "Enabled", "Controls": [{"Control": ["Mfa"]}]}
     tenant = TenantData(TENANT, [RawPolicy("bad-1", "Contoso odd controls", {"Controls": ["Mfa"]}),
                                  RawPolicy("bad-2", "Contoso odd users", {"Conditions": {"Users": {"Include": ["All"]}}}),
