@@ -48,6 +48,22 @@ class Location:
 
 
 @dataclass
+class UserInfo:
+    """A roadrecon user with the group and role memberships MFA coverage needs.
+
+    object_id, groups and roles are lowercase. groups is the user's transitive
+    group membership (direct plus nested). roles is the set of directory role
+    template IDs the user holds, directly or through a group assigned to a role.
+    """
+    object_id: str
+    upn: str
+    enabled: bool
+    is_guest: bool
+    groups: frozenset = frozenset()
+    roles: frozenset = frozenset()
+
+
+@dataclass
 class TenantData:
     tenant_id: str
     policies: list
@@ -60,6 +76,9 @@ class TenantData:
     # Service principal object ID -> the GRAPH_CA_PERMISSIONS it holds as
     # Microsoft Graph application permissions (app role assignments).
     graph_app_permissions: dict = field(default_factory=dict)
+    # UserInfo for every user in roadrecon, with transitive group and role
+    # membership. Used to decide MFA coverage.
+    users: list = field(default_factory=list)
 
 
 def get_session(db_path: str):
@@ -144,6 +163,56 @@ def _known_ids(session) -> dict:
     }
 
 
+def _users(session) -> list:
+    """Every user with transitive group membership and the role templates they hold.
+
+    Group membership follows Group.memberUsers and nests through Group.memberGroups
+    (a group that is a member of another group). Role membership follows
+    DirectoryRole.memberUsers and memberGroups, so a user in a group assigned to a
+    role holds that role, including role-assignable groups.
+    """
+    # child group ID -> parent group IDs (groups the child is a member of).
+    parents = {}
+    direct_user_groups = {}  # user ID -> group IDs it is a direct member of
+    for group in session.query(Group).all():
+        gid = str(group.objectId).lower()
+        for member in group.memberUsers:
+            direct_user_groups.setdefault(str(member.objectId).lower(), set()).add(gid)
+        for child in group.memberGroups:
+            parents.setdefault(str(child.objectId).lower(), set()).add(gid)
+
+    def all_groups(seed: set) -> frozenset:
+        seen, stack = set(seed), list(seed)
+        while stack:
+            for parent in parents.get(stack.pop(), ()):  # walk up the nesting
+                if parent not in seen:
+                    seen.add(parent)
+                    stack.append(parent)
+        return frozenset(seen)
+
+    # role template ID -> (direct user IDs, member group IDs).
+    role_users, role_groups = {}, {}
+    for role in session.query(DirectoryRole).all():
+        template = role.roleTemplateId
+        if not template:
+            continue
+        template = str(template).lower()
+        role_users.setdefault(template, set()).update(str(u.objectId).lower() for u in role.memberUsers)
+        role_groups.setdefault(template, set()).update(str(g.objectId).lower() for g in role.memberGroups)
+
+    out = []
+    for user in session.query(User).all():
+        uid = str(user.objectId).lower()
+        groups = all_groups(direct_user_groups.get(uid, set()))
+        roles = {t for t, users in role_users.items() if uid in users}
+        roles |= {t for t, grps in role_groups.items() if grps & groups}
+        enabled = user.accountEnabled is None or bool(user.accountEnabled)
+        is_guest = str(user.userType or "Member").lower() != "member"
+        out.append(UserInfo(uid, user.userPrincipalName or uid, enabled, is_guest,
+                            groups, frozenset(roles)))
+    return out
+
+
 def _graph_app_permissions(session) -> dict:
     graph = session.query(ServicePrincipal.objectId, ServicePrincipal.appRoles) \
         .filter(ServicePrincipal.appId == MS_GRAPH_APP_ID).first()
@@ -189,6 +258,7 @@ def load_tenant(db_path: str) -> TenantData:
                           session.query(Policy.objectId, Policy.displayName)
                           .filter(Policy.policyType == AUTH_STRENGTH_POLICY_TYPE).all()})
         return TenantData(tenant[0] if tenant else "", policies, _locations(session), sps,
-                          strengths, _known_ids(session), _graph_app_permissions(session))
+                          strengths, _known_ids(session), _graph_app_permissions(session),
+                          _users(session))
     finally:
         session.close()
