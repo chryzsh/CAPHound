@@ -13,17 +13,23 @@ PREFIX = "CAPHound"
 
 
 def parse_query(path: str) -> dict:
-    """Split a .cypher file into a saved query: leading // lines become the description."""
+    """Turn a .cypher file into a saved query. The leading // lines become the
+    description; the query keeps the full file text, comment header included, so
+    the docs are visible when the saved query opens in the Cypher editor.
+    BloodHound CE's Cypher parser accepts leading // comment lines."""
     stem = os.path.splitext(os.path.basename(path))[0]
     with open(path) as fh:
-        lines = fh.read().splitlines()
+        text = fh.read()
     comment = []
-    while lines and lines[0].lstrip().startswith("//"):
-        comment.append(lines.pop(0).lstrip()[2:].strip())
+    for line in text.splitlines():
+        if line.lstrip().startswith("//"):
+            comment.append(line.lstrip()[2:].strip())
+        else:
+            break
     number, _, rest = stem.partition("-")
     return {
         "name": f"{PREFIX} {number} {rest.replace('-', ' ')}".strip(),
-        "query": "\n".join(lines).strip(),
+        "query": text.strip(),
         "description": " ".join(comment),
     }
 

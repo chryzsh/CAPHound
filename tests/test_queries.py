@@ -32,12 +32,16 @@ ADD_MEMBER_ROLES_NOT_ROLE_ASSIGNABLE = [
 ]
 
 
-def test_parse_query_splits_comment_header(tmp_path):
+def test_parse_query_keeps_comment_header_in_query(tmp_path):
+    # The query keeps the comment header so the docs show in the Cypher editor;
+    # the description still holds the joined comment. BloodHound CE's parser
+    # accepts leading // comment lines.
     f = tmp_path / "07-contoso-gaps.cypher"
-    f.write_text("// First line.\n// Second line.\nMATCH (n:CAPolicy)\nRETURN n\n")
+    text = "// First line.\n// Second line.\nMATCH (n:CAPolicy)\nRETURN n\n"
+    f.write_text(text)
     assert parse_query(str(f)) == {
         "name": "CAPHound 07 contoso gaps",
-        "query": "MATCH (n:CAPolicy)\nRETURN n",
+        "query": "// First line.\n// Second line.\nMATCH (n:CAPolicy)\nRETURN n",
         "description": "First line. Second line.",
     }
 
@@ -52,7 +56,9 @@ def test_bundle_has_one_json_per_query(tmp_path, capsys):
     assert names == [c.replace(".cypher", ".json") for c in cypher]
     for q in saved:
         assert set(q) == {"name", "query", "description"}
-        assert q["query"] and not q["query"].startswith("//")
+        # The query keeps its comment header: every .cypher starts with //.
+        assert q["query"].startswith("//")
+        assert "RETURN" in q["query"].upper()
         assert q["name"].startswith("CAPHound ")
     assert f"{len(cypher)} queries" in capsys.readouterr().out
 
@@ -63,8 +69,12 @@ def test_missing_query_dir_fails(tmp_path, capsys):
 
 
 def _query_bodies():
+    # The saved query keeps its // comment header, but these checks are about the
+    # executable Cypher, so strip comment lines before scanning for kinds etc.
     for path in sorted(Path(QUERY_DIR).glob("*.cypher")):
-        yield path.name, parse_query(str(path))["query"]
+        body = parse_query(str(path))["query"]
+        code = "\n".join(ln for ln in body.splitlines() if not ln.lstrip().startswith("//"))
+        yield path.name, code
 
 
 def test_queries_name_only_kinds_the_exporter_writes():
