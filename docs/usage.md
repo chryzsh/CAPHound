@@ -1,4 +1,4 @@
-# MFA coverage and queries
+# MFA coverage, updates and queries
 
 ## MFA coverage
 
@@ -24,6 +24,42 @@ CAPHound treats these policy conditions as avoidable:
 - A device filter, in include or exclude mode.
 
 Report-only and off policies, and policies for user actions, auth contexts or risk only, never cover a user. When in doubt, CAPHound reports a gap rather than hiding one.
+
+## Update CAPHound data in BloodHound
+
+An upload only adds or updates nodes and edges. It deletes nothing. If a newer export no longer contains an edge, for example after a fix in CAPHound or a policy change, the old edge stays in the graph.
+
+To remove the old edges, delete the CAPHound edge kinds and then upload the new export:
+
+1. Delete the edges. You need the Administrator role in BloodHound.
+
+   ```bash
+   caphound clear --url http://127.0.0.1:8080 --token-id <id> --token-key <key>
+   ```
+
+   The command sends `POST /api/v2/clear-database` with this body:
+
+   ```json
+   {"deleteRelationships": ["CAIncludedIn", "CAExcludedFrom", "CAAppIncludedIn", "CAAppExcludedFrom", "CALocationIncludedIn", "CALocationExcludedFrom", "CAEgressesFrom", "CACanModify", "CANoMFA"]}
+   ```
+
+   BloodHound deletes only edges of these kinds. It deletes no nodes, so the AzureHound and SharpHound data stays.
+
+2. Wait until BloodHound finishes the delete and the analysis that follows. `caphound clear` waits for you, up to `--timeout` seconds (default 600). BloodHound cancels any upload that is still in its queue when the delete starts.
+
+3. Upload the new export.
+
+Do not use `deleteSourceKinds` to remove CAPHound data. It deletes nodes, and it can delete nodes that are not from CAPHound:
+
+- An early CAPHound prototype, from before the first commit in this repo, set `metadata.source_kind` to `CAPHound`. BloodHound adds the source kind to both ends of every edge in the file, so that upload gave the `CAPHound` kind to the AzureHound users, groups, roles and service principals that the edges point to. A delete of the `CAPHound` source kind then deletes those nodes too. BloodHound has no API to remove the kind from a node.
+- Current exports set no source kind, so BloodHound counts the CAPHound nodes as sourceless. Source kind `0` deletes every sourceless node, not only the CAPHound nodes.
+
+To check for AzureHound or SharpHound nodes with the `CAPHound` kind, run these two queries. Both must return no nodes.
+
+```cypher
+MATCH (n:AZBase) WHERE n:CAPHound RETURN n
+MATCH (n:Base) WHERE n:CAPHound RETURN n
+```
 
 ## Queries
 

@@ -1,5 +1,6 @@
 import json
 
+import caphound.cli
 from caphound.cli import main
 from tests.conftest import build_db
 
@@ -65,3 +66,56 @@ def test_missing_egress_file_fails_cleanly(roadrecon_db, tmp_path, capsys):
     assert main(["export", "--db", roadrecon_db, "--egress", str(tmp_path / "nope.csv"), "-o", str(out)]) == 1
     err = capsys.readouterr().err
     assert "nope.csv" in err and "Traceback" not in err
+
+
+class FakeBloodHound:
+    """Answers the datapipe status calls in order and records every request."""
+
+    def __init__(self, clear_status, analyses):
+        self.clear_status, self.analyses, self.calls = clear_status, list(analyses), []
+
+    def request(self, method, path, payload=None):
+        self.calls.append((method, path, payload))
+        if path == "/api/v2/datapipe/status":
+            state, done = self.analyses.pop(0) if len(self.analyses) > 1 else self.analyses[0]
+            return 200, {"data": {"status": state, "last_complete_analysis_at": done}}
+        return self.clear_status, None if self.clear_status == 204 else {"errors": [{"message": "forbidden"}]}
+
+
+def _run_clear(monkeypatch, fake, *extra):
+    monkeypatch.setattr(caphound.cli, "Client", lambda *args: fake)
+    monkeypatch.setattr(caphound.cli.time, "sleep", lambda seconds: None)
+    return main(["clear", "--url", "http://127.0.0.1:8080", "--token-id", "tid", "--token-key", "key", *extra])
+
+
+def test_clear_deletes_only_the_caphound_edge_kinds(monkeypatch, capsys):
+    fake = FakeBloodHound(204, [("idle", "T1"), ("purging", "T1"), ("analyzing", "T1"), ("analyzing", "T2"),
+                                ("idle", "T2")])
+    assert _run_clear(monkeypatch, fake) == 0
+    posts = [(path, payload) for method, path, payload in fake.calls if method == "POST"]
+    assert posts == [("/api/v2/clear-database", {"deleteRelationships": [
+        "CAIncludedIn", "CAExcludedFrom", "CAAppIncludedIn", "CAAppExcludedFrom", "CALocationIncludedIn",
+        "CALocationExcludedFrom", "CAEgressesFrom", "CACanModify", "CANoMFA"]})]
+    # It waits until the datapipe is idle again with a newer analysis.
+    assert fake.calls[0][1] == "/api/v2/datapipe/status" and len(fake.calls) == 6
+    assert "analysis finished at T2" in capsys.readouterr().out
+
+
+def test_clear_reports_a_refused_request(monkeypatch, capsys):
+    fake = FakeBloodHound(403, [("idle", "T1")])
+    assert _run_clear(monkeypatch, fake) == 1
+    assert "HTTP 403" in capsys.readouterr().err
+    assert len(fake.calls) == 2
+
+
+def test_clear_stops_waiting_after_the_timeout(monkeypatch, capsys):
+    fake = FakeBloodHound(204, [("idle", "T1")])
+    assert _run_clear(monkeypatch, fake, "--timeout", "0") == 1
+    assert "did not finish" in capsys.readouterr().err
+
+
+def test_clear_needs_credentials(capsys, monkeypatch):
+    for var in ("BH_TOKEN_ID", "BH_TOKEN_KEY", "BH_JWT"):
+        monkeypatch.delenv(var, raising=False)
+    assert main(["clear", "--url", "http://127.0.0.1:8080"]) == 1
+    assert "--token-id" in capsys.readouterr().err

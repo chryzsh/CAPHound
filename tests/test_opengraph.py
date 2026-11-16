@@ -1,7 +1,7 @@
 import re
 
 from caphound.loader import TenantData, load_tenant
-from caphound.opengraph import _resolved, build_graph, count_unresolved_principals
+from caphound.opengraph import EDGE_KINDS, _resolved, build_graph, count_unresolved_principals
 from tests.conftest import (AUTH_STRENGTH_ID, CA_ADMIN_TEMPLATE, CA_WRITER_NO_READ_SP, CA_WRITER_SP,
                             DELEGATED_CLIENT_SP, DELETED_GROUP, GA_TEMPLATE, GRP_EXCLUDE_MFA, KNP_NETWORK_ID,
                             LOC_ONPREM_POLICY_ID, SP_APP_ID, SP_OBJECT_ID, TENANT,
@@ -51,6 +51,14 @@ def test_only_caphound_nodes_get_the_caphound_kind(roadrecon_db):
                 foreign.add(end["kind"])
     # AzureHound and SharpHound nodes are edge endpoints only, never nodes in the file.
     assert foreign == {"AZUser", "AZGroup", "AZRole", "AZServicePrincipal", "Computer"}
+
+
+def test_edge_kinds_lists_every_edge_kind_the_export_writes(roadrecon_db):
+    # caphound clear deletes EDGE_KINDS, so a new edge kind must be added there.
+    g = _graph(roadrecon_db, [("S-1-5-21-1-2-3-1001", "203.0.113.5")])
+    written = {e["kind"] for e in g["graph"]["edges"]}
+    assert written <= set(EDGE_KINDS) and len(written) >= 7
+    assert len(EDGE_KINDS) == len(set(EDGE_KINDS)) == 9 and all(k.startswith("CA") for k in EDGE_KINDS)
 
 
 def test_principal_edges(roadrecon_db):

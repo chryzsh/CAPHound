@@ -70,8 +70,9 @@ This installs `caphound` and `roadrecon`. Install from a clone, because `caphoun
 - `caphound export --owned-location "Office HQ"` marks a named location you control, by name or ID. Repeat it for several locations. The MFA coverage check then treats a policy that excludes that location as avoidable.
 - `caphound icons --jwt <token>` uses a JWT instead of an API token. You can also set `BH_TOKEN_ID` and `BH_TOKEN_KEY`.
 - `caphound icons --color` changes the icon colour.
+- `caphound clear --url <url> --token-id <id> --token-key <key>` deletes the CAPHound edges from BloodHound before you upload a newer export. It deletes no nodes.
 
-See [docs/usage.md](docs/usage.md) for how MFA coverage works and notes on the queries.
+See [docs/usage.md](docs/usage.md) for how MFA coverage works, how to update CAPHound data in BloodHound, and notes on the queries.
 
 ## Credits
 
