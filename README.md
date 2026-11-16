@@ -10,11 +10,13 @@ CAPHound adds these node and edge kinds:
 |------|------|---------|
 | `CAPolicy` | Node | A CA policy. |
 | `CANamedLocation` | Node | A named location. |
+| `CAMFAScope` | Node | An app scope CAPHound checks MFA coverage for (All apps, Azure management). |
 | `CAIncludedIn`, `CAExcludedFrom` | Edge | A user, group, role or service principal is in or out of a policy. |
 | `CAAppIncludedIn`, `CAAppExcludedFrom` | Edge | A target app is in or out of a policy. |
 | `CALocationIncludedIn`, `CALocationExcludedFrom` | Edge | A named location is in or out of a policy. |
 | `CAEgressesFrom` | Edge | A computer you control connects from a named location. |
 | `CACanModify` | Edge | A role or service principal can create, change or delete CA policies. |
+| `CANoMFA` | Edge | A user reaches an app scope with no enforced MFA policy an attacker cannot avoid. |
 
 ## Requirements
 
@@ -62,6 +64,12 @@ This installs `caphound` and `roadrecon` into `.venv`. CAPHound reads the polici
    caphound export --db roadrecon.db --egress egress.csv -o caphound.json
    ```
 
+   Optional: if you control a named location, for example a trusted office range or a VPN exit, name it with `--owned-location` (by name or ID, repeat for several). A policy that includes all locations but excludes an owned location is then treated as avoidable in the MFA coverage check below.
+
+   ```bash
+   caphound export --db roadrecon.db --owned-location "Office HQ" -o caphound.json
+   ```
+
 3. Upload `caphound.json` in BloodHound CE under **Quick Upload**, together with your AzureHound data.
 
 4. Set the node icons. Until you do, BloodHound CE shows a question mark for the new node kinds. Create an API token under **My Profile** > **API Key Management**, then run:
@@ -79,6 +87,36 @@ This installs `caphound` and `roadrecon` into `.venv`. CAPHound reads the polici
    ```
 
    In BloodHound CE, open **Explore** > **Cypher** > **Saved Queries** > **Import** and select `caphound-queries.zip`.
+
+## MFA coverage
+
+A single exclusion is one edge in the graph, but "is this user covered by no enforced MFA policy at all?" is a question across every policy at once. BloodHound cannot answer it, so CAPHound computes it at export time and writes it as `CANoMFA` edges from each uncovered user to a `CAMFAScope` node.
+
+CAPHound reports two scopes, defined in `caphound/coverage.py`:
+
+- **All apps**: the user can reach at least one app without MFA.
+- **Azure management** (app `797f4846-ba00-4fd7-ba43-dac1f8f63013`): the user can reach the portal, ARM and `az` without MFA.
+
+A policy covers a user for a scope only when all of these hold:
+
+- It is enforced and requires MFA: state on and `requires_mfa`, the same test the other MFA queries use. Report-only and off policies never cover.
+- Its app targeting covers the scope. For **All apps**, the policy must target all apps and exclude none, because one excluded app is a way in without MFA. For a named scope, the policy must target that app (or all apps) and not exclude it.
+- It includes the user: all users, directly, through a group (including nested groups), or through a directory role (including roles held through a role-assignable group).
+- It does not exclude the user by any of those means.
+- Its conditions are not ones an attacker can avoid.
+
+Conditions are read from the attacker's point of view:
+
+- **Device platform and client app**: spoofable, so any such condition makes the policy avoidable, including an all-platforms or all-client-apps policy that only excludes some of them.
+- **Locations**: a policy scoped to specific locations is avoided by signing in from elsewhere. A policy on all locations that excludes some is avoided only when the attacker owns an excluded location. Mark owned locations with `--owned-location`. An `AllTrusted` exclusion is avoidable when any owned location is trusted.
+- **Device filter**: treated as an avoidable include filter. roadrecon does not keep the filter mode, and an include filter is the common case, so CAPHound does not assume the filter catches the attacker's device.
+- **User actions, auth contexts, sign-in risk, user risk**: these already set `requires_mfa` false in the policy parser, so such a policy does not count as covering a normal sign-in.
+
+These condition choices are conservative: they can mark a policy that really covers as avoidable, which over-reports a gap rather than hiding one.
+
+Guests are handled from what the policy parser records. A member user is neither included nor excluded by a `GuestsOrExternalUsers` clause. A guest (any `userType` other than Member) is included by a guests include and excluded by a guests exclude. The fine-grained guest-type bitmask is not modelled.
+
+Disabled accounts (`accountEnabled` false in roadrecon) get no `CANoMFA` edge: they are not a sign-in an attacker can use. A user with no `accountEnabled` value counts as enabled.
 
 ## Queries
 
