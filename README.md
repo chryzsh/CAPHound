@@ -95,6 +95,13 @@ A single exclusion is one edge in the graph, but "is this user covered by no enf
 CAPHound reports two scopes, defined in `caphound/coverage.py`:
 
 - **Any app**: the user can reach at least one app without MFA. The name is "Any app" because one excluded app is enough; it does not mean every app is open. The `CANoMFA` edge reason names the excluded app when a blanket policy covers every app but one.
+
+On the Any app scope the `CANoMFA` edge carries a `gap` property that separates two cases, because a blanket policy that excludes one app can otherwise cover a large part of the tenant and drown the signal:
+
+- `gap = "all_apps"`: no enforced MFA policy covers a normal sign-in to every app for the user, so there is no second factor on any app. This is the hard case.
+- `gap = "excluded_apps"`: an enforced MFA policy would cover the user for every app if its app exclusions were ignored, so the only way in without MFA is an app the policy excludes. The `excluded_apps` property lists those apps (names, or IDs when roadrecon has no name). With one baseline MFA policy, the common case, these are exactly the apps reachable without MFA.
+
+Filter on `gap = "all_apps"` to keep only the hard cases. The edge is still written in both cases, so no gap is hidden.
 - **Azure management** (app `797f4846-ba00-4fd7-ba43-dac1f8f63013`): the user can reach the portal, ARM and `az` without MFA.
 
 A policy covers a user for a scope only when all of these hold:

@@ -4,7 +4,7 @@ import pytest
 from roadtools.roadlib.metadef import database as rdb
 from sqlalchemy.orm import sessionmaker
 
-from caphound.coverage import AZURE_MGMT_APP_ID, SCOPES, uncovered_scopes
+from caphound.coverage import AZURE_MGMT_APP_ID, SCOPES, any_app_gap, uncovered_scopes
 from caphound.loader import UserInfo, load_tenant
 from caphound.opengraph import build_graph
 from caphound.policy import parse_policy
@@ -26,6 +26,8 @@ U_BREAKGLASS = "b0000000-0000-0000-0000-000000000005"
 U_DISABLED = "b0000000-0000-0000-0000-000000000006"
 LOC_HQ = "c0000000-0000-0000-0000-000000000001"
 LOC_HOTEL = "c0000000-0000-0000-0000-000000000002"
+APP_FABRIKAM = "d0000000-0000-0000-0000-000000000001"
+APP_NORTHWIND = "d0000000-0000-0000-0000-000000000002"
 
 
 # --- unit tests on the coverage logic (PolicyRefs + UserInfo, no database) ---
@@ -168,6 +170,57 @@ def test_any_app_reason_names_excluded_app():
     assert "excludes app" in result[ANY_APP]
 
 
+# --- the any-app gap split: excluded_apps vs all_apps ---
+
+def _any_gap(user, refs, owned=(), owned_trusted=False, name="Contoso baseline MFA"):
+    return any_app_gap(user, [(name, refs)], owned, owned_trusted)
+
+
+def test_any_app_gap_is_excluded_apps_when_a_blanket_policy_excludes_an_app():
+    # The user is covered for every app but one the baseline policy excludes, so
+    # the only way in without MFA is that excluded app.
+    refs = _mfa({"Applications": {"Include": [{"Applications": ["All"]}],
+                                  "Exclude": [{"Applications": [APP_FABRIKAM]}]},
+                 "Users": {"Include": [{"Users": ["All"]}]}})
+    assert set(_uncovered(_user(), refs)) == {ANY_APP}  # uncovered for any app
+    gap, apps = _any_gap(_user(), refs)
+    assert gap == "excluded_apps"
+    assert apps == [APP_FABRIKAM.lower()]
+
+
+def test_any_app_gap_lists_every_excluded_app_across_covering_policies():
+    refs = _mfa({"Applications": {"Include": [{"Applications": ["All"]}],
+                                  "Exclude": [{"Applications": [APP_FABRIKAM, APP_NORTHWIND]}]},
+                 "Users": {"Include": [{"Users": ["All"]}]}})
+    gap, apps = _any_gap(_user(), refs)
+    assert gap == "excluded_apps"
+    assert apps == sorted([APP_FABRIKAM.lower(), APP_NORTHWIND.lower()])
+
+
+def test_any_app_gap_is_all_apps_when_no_enforced_policy_covers():
+    # A report-only policy never covers, so the user has no second factor on any
+    # app, not just an excluded one.
+    refs = _mfa(_all_users_all_apps({"Applications": {"Include": [{"Applications": ["All"]}],
+                                                      "Exclude": [{"Applications": [APP_FABRIKAM]}]}}),
+                state="Reporting")
+    gap, apps = _any_gap(_user(), refs)
+    assert gap == "all_apps"
+    assert apps == []
+
+
+def test_any_app_gap_is_all_apps_for_a_user_excluded_by_group():
+    # The blanket policy would cover every app, but it excludes the user through a
+    # group, so no app is behind MFA for them: an all_apps gap, not excluded_apps.
+    refs = _mfa({"Applications": {"Include": [{"Applications": ["All"]}],
+                                  "Exclude": [{"Applications": [APP_FABRIKAM]}]},
+                 "Users": {"Include": [{"Users": ["All"]}],
+                           "Exclude": [{"Groups": [GRP_MFA_EXCLUSION]}]}})
+    member = _user(oid=U_DAVE, groups=[GRP_MFA_EXCLUSION])
+    gap, apps = _any_gap(member, refs)
+    assert gap == "all_apps"
+    assert apps == []
+
+
 def test_report_only_and_off_policies_never_cover():
     for state in ("Reporting", "EnabledForReportingButNotEnforced", "Disabled"):
         refs = _mfa(_all_users_all_apps(), state=state)
@@ -292,6 +345,59 @@ def test_canomfa_edges_cover_every_exclusion_path(mfa_db):
     # alice is covered, and the disabled account gets no edge.
     assert U_ALICE.upper() not in nomfa
     assert U_DISABLED.upper() not in nomfa
+
+
+def _canomfa_props(graph, scope_id):
+    return {e["start"]["value"]: e.get("properties", {})
+            for e in graph["graph"]["edges"]
+            if e["kind"] == "CANoMFA" and e["end"]["value"] == scope_id}
+
+
+def test_any_app_canomfa_edges_carry_gap_all_apps(mfa_db):
+    # Every exclusion in this tenant is by user, group or role, not by app, so the
+    # any-app gap is all_apps and there is no excluded_apps list.
+    g = build_graph(load_tenant(mfa_db))
+    props = _canomfa_props(g, SCOPE_ANY)
+    for uid in (U_BREAKGLASS, U_DAVE, U_ERIN, U_FRANK):
+        assert props[uid.upper()]["gap"] == "all_apps"
+        assert "excluded_apps" not in props[uid.upper()]
+    # The azure-management scope edge gets no gap property.
+    assert "gap" not in _canomfa_props(g, SCOPE_AZURE)[U_BREAKGLASS.upper()]
+
+
+def build_excluded_app_db(directory) -> str:
+    """A tenant whose single baseline MFA policy covers every app but one, so its
+    users reach only the excluded app without MFA."""
+    path = directory / "roadrecon.db"
+    session = sessionmaker(bind=rdb.init(True, dburl=f"sqlite:///{path}"))()
+    session.add(rdb.TenantDetail(objectId=TENANT, displayName="Contoso"))
+    session.add(rdb.User(objectId=U_ALICE, userPrincipalName="alice@contoso.com", accountEnabled=True))
+    session.add(rdb.ServicePrincipal(objectId="sp-fabrikam", appId=APP_FABRIKAM, displayName="Fabrikam HR"))
+    session.add(rdb.Policy(objectId="pol-mfa", displayName="Contoso baseline MFA", policyType=18,
+                           policyDetail=[json.dumps({
+                               "State": "Enabled",
+                               "Conditions": {
+                                   "Applications": {"Include": [{"Applications": ["All"]}],
+                                                    "Exclude": [{"Applications": [APP_FABRIKAM]}]},
+                                   "Users": {"Include": [{"Users": ["All"]}]}},
+                               "Controls": [{"Control": ["Mfa"]}]})]))
+    session.commit()
+    session.close()
+    return str(path)
+
+
+@pytest.fixture
+def excluded_app_db(tmp_path):
+    return build_excluded_app_db(tmp_path)
+
+
+def test_any_app_canomfa_edge_names_the_excluded_app(excluded_app_db):
+    g = build_graph(load_tenant(excluded_app_db))
+    props = _canomfa_props(g, SCOPE_ANY)[U_ALICE.upper()]
+    assert props["gap"] == "excluded_apps"
+    assert props["excluded_apps"] == ["Fabrikam HR"]
+    # Azure management is not excluded, so alice is covered for it: no edge.
+    assert U_ALICE.upper() not in _canomfa_props(g, SCOPE_AZURE)
 
 
 def test_scope_nodes_are_emitted(mfa_db):

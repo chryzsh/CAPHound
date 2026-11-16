@@ -193,6 +193,48 @@ def _scope_block(refs, scope):
     return app in _lower(refs.include_apps), None
 
 
+def _covers_but_for_app_exclusions(refs, user, owned_location_ids, owned_trusted):
+    """True if the policy would cover the user for the any-app scope were its app
+    exclusions ignored: it is enforced, requires MFA, targets all apps, includes
+    the user, does not exclude the user and has no avoidable condition. Its only
+    gap for the any-app scope is the apps it excludes."""
+    if refs.state != "on" or not refs.requires_mfa:
+        return False
+    if not refs.include_all_apps:
+        return False
+    if not _includes_user(refs, user):
+        return False
+    if _excludes_user(refs, user):
+        return False
+    if _condition_bypass(refs, owned_location_ids, owned_trusted):
+        return False
+    return True
+
+
+def any_app_gap(user, named_refs, owned_location_ids, owned_trusted):
+    """Classify why the user is uncovered for the any-app scope.
+
+    Returns (gap, excluded_app_ids). gap is "excluded_apps" when some enforced MFA
+    policy would cover the user for every app if its app exclusions were ignored:
+    the user is included, not excluded and faces no avoidable condition, so the
+    only way in without MFA is an app that policy excludes. excluded_app_ids then
+    lists those apps (the way in). gap is "all_apps" otherwise: no enforced MFA
+    policy covers a normal sign-in to every app, so the user has no second factor
+    on any app, not just an excluded one. With one baseline MFA policy, the common
+    case, the excluded apps are exactly the apps reachable without MFA.
+
+    Call this only for a user already uncovered for the any-app scope.
+    """
+    owned_location_ids = _lower(owned_location_ids or ())
+    excluded = set()
+    for _name, refs in named_refs:
+        if _covers_but_for_app_exclusions(refs, user, owned_location_ids, owned_trusted):
+            excluded.update(_excluded_app_ids(refs))
+    if excluded:
+        return "excluded_apps", sorted(excluded)
+    return "all_apps", []
+
+
 def policy_covers(refs, user, scope, owned_location_ids, owned_trusted):
     """(covered, reason). reason is set only when the policy is a near-miss for
     the scope: it includes the user and its app scope is relevant, but it still

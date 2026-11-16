@@ -2,7 +2,7 @@
 import ipaddress
 import sys
 
-from caphound.coverage import SCOPES, uncovered_scopes
+from caphound.coverage import SCOPES, any_app_gap, uncovered_scopes
 from caphound.policy import parse_policy
 
 TAG = "CAPHound"
@@ -160,6 +160,12 @@ def _resolve_owned(tenant, tokens):
     return owned, owned_trusted
 
 
+def _app_label(tenant, app_id):
+    """The app's service principal display name, or the ID when roadrecon has no
+    name for it (a well-known app id or a deleted object)."""
+    return tenant.app_display_names.get(app_id.lower(), app_id)
+
+
 def _mfa_coverage(tenant, owned_ids, owned_trusted):
     """Scope nodes and the CANoMFA edges from enabled, uncovered users to them.
 
@@ -184,8 +190,14 @@ def _mfa_coverage(tenant, owned_ids, owned_trusted):
         if not user.enabled:
             continue
         for scope, reason in uncovered_scopes(user, named_refs, owned_ids, owned_trusted).items():
+            props = {"reason": reason}
+            if scope.app_id is None:  # the any-app scope: split the kind of gap
+                gap, app_ids = any_app_gap(user, named_refs, owned_ids, owned_trusted)
+                props["gap"] = gap
+                if app_ids:
+                    props["excluded_apps"] = [_app_label(tenant, a) for a in app_ids]
             edges.append(_edge("CANoMFA", _by_id(user.object_id.upper(), "AZUser"),
-                               _by_id(scope_node_id[scope.key], "CAMFAScope"), {"reason": reason}))
+                               _by_id(scope_node_id[scope.key], "CAMFAScope"), props))
     return nodes, edges
 
 

@@ -79,6 +79,9 @@ class TenantData:
     # UserInfo for every user in roadrecon, with transitive group and role
     # membership. Used to decide MFA coverage.
     users: list = field(default_factory=list)
+    # Lowercase app ID -> service principal display name. Used to label the apps
+    # an excluded-apps MFA gap leaves reachable without MFA.
+    app_display_names: dict = field(default_factory=dict)
 
 
 def get_session(db_path: str):
@@ -250,15 +253,16 @@ def load_tenant(db_path: str) -> TenantData:
         if skipped:
             print(f"[!] {len(skipped)} policies left out, no readable policy detail: "
                   f"{', '.join(skipped)}", file=sys.stderr)
-        sps = {str(app_id).lower(): oid for oid, app_id in
-               session.query(ServicePrincipal.objectId, ServicePrincipal.appId).all()
-               if app_id and oid}
+        sp_rows = session.query(ServicePrincipal.objectId, ServicePrincipal.appId,
+                                ServicePrincipal.displayName).all()
+        sps = {str(app_id).lower(): oid for oid, app_id, _ in sp_rows if app_id and oid}
+        app_names = {str(app_id).lower(): name for oid, app_id, name in sp_rows if app_id and name}
         strengths = dict(BUILTIN_AUTH_STRENGTHS)
         strengths.update({oid: name or oid for oid, name in
                           session.query(Policy.objectId, Policy.displayName)
                           .filter(Policy.policyType == AUTH_STRENGTH_POLICY_TYPE).all()})
         return TenantData(tenant[0] if tenant else "", policies, _locations(session), sps,
                           strengths, _known_ids(session), _graph_app_permissions(session),
-                          _users(session))
+                          _users(session), app_names)
     finally:
         session.close()
