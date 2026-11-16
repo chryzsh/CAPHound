@@ -119,9 +119,57 @@ def test_platform_limited_policy_is_avoidable():
     assert "device platform" in result[ANY_APP]
 
 
+# roadrecon stores Entra's internal client type names, not the Graph names.
+LEGACY_CLIENTS = ["OtherLegacy", "LegacySmtp", "LegacyPop", "LegacyImap", "LegacyMapi", "LegacyOffice"]
+EAS_CLIENTS = ["EasSupported", "EasUnsupported"]
+ALL_CLIENTS = ["Browser", "Native"] + EAS_CLIENTS + LEGACY_CLIENTS
+
+
+def _client_types(include, exclude=None):
+    cond = {"Include": [{"ClientTypes": include}]}
+    if exclude:
+        cond["Exclude"] = [{"ClientTypes": exclude}]
+    return _mfa(_all_users_all_apps({"ClientTypes": cond}))
+
+
 def test_client_app_limited_policy_is_avoidable():
-    refs = _mfa(_all_users_all_apps({"ClientTypes": {"Include": [{"ClientTypes": ["Browser"]}]}}))
-    assert "client app" in _uncovered(_user(), refs)[ANY_APP]
+    result = _uncovered(_user(), _client_types(["Browser"]))
+    assert set(result) == {ANY_APP, AZURE}
+    assert "client app" in result[ANY_APP]
+
+
+def test_full_client_app_list_covers():
+    # All four client app groups by their roadrecon names catch every sign-in.
+    assert _uncovered(_user(), _client_types(ALL_CLIENTS)) == {}
+
+
+def test_partial_client_app_list_is_avoidable():
+    # No Exchange ActiveSync, so a sign-in as an EAS client gets past the policy.
+    result = _uncovered(_user(), _client_types(["Browser", "Native"] + LEGACY_CLIENTS))
+    assert set(result) == {ANY_APP, AZURE}
+    assert "not covered: exchangeActiveSync" in result[ANY_APP]
+    # Legacy clients only: browser and modern clients get past the policy.
+    result = _uncovered(_user(), _client_types(EAS_CLIENTS + LEGACY_CLIENTS))
+    assert "not covered: browser, mobileAppsAndDesktopClients" in result[ANY_APP]
+
+
+def test_client_app_group_with_missing_names_is_avoidable():
+    # "other" holds six legacy names. LegacySmtp alone leaves IMAP, POP and the rest.
+    result = _uncovered(_user(), _client_types(["Browser", "Native"] + EAS_CLIENTS + ["LegacySmtp"]))
+    assert "not covered: other" in result[ANY_APP]
+
+
+def test_client_app_exclusion_is_avoidable():
+    result = _uncovered(_user(), _client_types(ALL_CLIENTS, exclude=["Native"]))
+    assert set(result) == {ANY_APP, AZURE}
+    assert "not covered: mobileAppsAndDesktopClients" in result[ANY_APP]
+    # An exclusion with no include list means all client apps except the excluded.
+    only_exclude = _mfa(_all_users_all_apps({"ClientTypes": {"Exclude": [{"ClientTypes": EAS_CLIENTS}]}}))
+    assert "not covered: exchangeActiveSync" in _uncovered(_user(), only_exclude)[ANY_APP]
+
+
+def test_client_app_names_match_without_case():
+    assert _uncovered(_user(), _client_types([c.lower() for c in ALL_CLIENTS])) == {}
 
 
 def test_all_platforms_no_exclusion_covers():

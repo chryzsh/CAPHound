@@ -19,7 +19,7 @@ Filter on `gap = "all_apps"` to remove the noise from blanket policies that excl
 CAPHound treats these policy conditions as avoidable:
 
 - A list of specific device platforms, or all platforms with an exclusion. The client asserts the platform.
-- A specific subset of client app types.
+- Client app types that leave out one of the four client app groups (browser, mobile apps and desktop clients, Exchange ActiveSync, other clients), through the include list or an exclusion. A list that covers all four groups is not avoidable.
 - Specific locations. A location exclusion counts only when you own an excluded location (`--owned-location`), or own a trusted one and the policy excludes `AllTrusted`.
 - A device filter, in include or exclude mode.
 

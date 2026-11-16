@@ -45,7 +45,8 @@ def test_controls_state_and_conditions():
         "Conditions": {
             "Applications": {"Include": [{"Applications": ["All"]}]},
             "ServicePrincipals": {"Include": [{"ServicePrincipals": [SP1]}]},
-            "ClientTypes": {"Include": [{"ClientTypes": ["Browser"]}]},
+            "ClientTypes": {"Include": [{"ClientTypes": ["Browser", "Native"]}],
+                            "Exclude": [{"ClientTypes": ["EasSupported"]}]},
             "Platforms": {"Include": [{"Platforms": ["Android"]}]},
         },
         "Controls": [{"Control": ["Mfa"], "SessionControls": ["AppEnforced"]}],
@@ -56,7 +57,8 @@ def test_controls_state_and_conditions():
     assert refs.include_sps == {SP1}
     assert refs.grant_controls == ["Mfa"]
     assert refs.session_controls == ["AppEnforced", "SignInFrequency"]
-    assert refs.client_types == ["Browser"] and refs.platforms == ["Android"]
+    assert refs.client_types == ["Browser", "Native"] and refs.platforms == ["Android"]
+    assert refs.client_types_exclude == ["EasSupported"]
     assert refs.platforms_exclude == []
 
 

@@ -25,6 +25,8 @@ guest. This is conservative: it tends to leave guests uncovered.
 """
 from dataclasses import dataclass
 
+from caphound.client_apps import uncovered_client_groups
+
 # Microsoft Azure Management (the app behind the portal, ARM and az cli). A
 # policy that misses this app leaves a high-value sign-in without MFA.
 AZURE_MGMT_APP_ID = "797f4846-ba00-4fd7-ba43-dac1f8f63013"
@@ -128,14 +130,17 @@ def _platform_bypass(refs):
 def _client_bypass(refs):
     """How an attacker avoids the client app types condition, or None.
 
-    An unset condition (the common case) or one set to all client apps catches
-    every sign-in and cannot be avoided. Any specific subset is avoided by
-    signing in with a client app type the policy does not cover.
+    Every sign-in falls in one of four client app groups: browser, mobile apps
+    and desktop clients, Exchange ActiveSync, and other (legacy) clients. An
+    unset condition, one set to all client apps, or a list that covers all four
+    groups catches every sign-in and cannot be avoided. Otherwise the attacker
+    signs in with a client app type from a group the policy leaves out, either
+    because the include list misses it or because the policy excludes it.
     """
-    include = {str(c).lower() for c in refs.client_types}
-    if not include or "all" in include:
+    missing = uncovered_client_groups(refs.client_types, refs.client_types_exclude)
+    if not missing:
         return None
-    return "limited to specific client app types (spoofable)"
+    return "limited to specific client app types (spoofable), not covered: " + ", ".join(missing)
 
 
 def _device_filter_bypass(refs):

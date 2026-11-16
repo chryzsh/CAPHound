@@ -34,6 +34,7 @@ class PolicyRefs:
     platforms: list = field(default_factory=list)
     platforms_exclude: list = field(default_factory=list)
     client_types: list = field(default_factory=list)
+    client_types_exclude: list = field(default_factory=list)
     auth_strength_ids: list = field(default_factory=list)
     user_actions: list = field(default_factory=list)
     auth_contexts: list = field(default_factory=list)
@@ -136,5 +137,8 @@ def parse_policy(detail: dict) -> PolicyRefs:
     refs.session_controls += detail.get("SessionControls") or []
     refs.platforms = _values(_blocks(cond, "Platforms", "Include"), "Platforms")
     refs.platforms_exclude = _values(_blocks(cond, "Platforms", "Exclude"), "Platforms")
+    # roadrecon keeps Entra's internal client type names (Browser, Native,
+    # EasSupported, LegacyImap, ...). client_apps.py maps them to Graph groups.
     refs.client_types = _values(_blocks(cond, "ClientTypes", "Include"), "ClientTypes")
+    refs.client_types_exclude = _values(_blocks(cond, "ClientTypes", "Exclude"), "ClientTypes")
     return refs
