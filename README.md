@@ -123,7 +123,7 @@ Disabled accounts (`accountEnabled` false in roadrecon) get no `CANoMFA` edge: t
 
 The [queries](queries/) folder holds Cypher queries that find CA bypass paths, such as principals excluded from MFA policies, who can change those exclusions, and who can write CA policies. The first `//` lines of each file describe what it finds.
 
-BloodHound CE fails a query that names an edge kind it has never seen, with the error "unable to map kinds". A tenant can lack a CA edge kind, for example `CALocationExcludedFrom` when no policy excludes a named location. The queries therefore filter CA edge kinds with `type(r) IN [...]`, which returns no rows instead of an error. Queries 08 and 16 are shortest-path queries and still name `CAExcludedFrom` and `CACanModify` directly.
+BloodHound CE fails a query that names an edge kind it has never seen, with the error "unable to map kinds". A tenant can lack a CA edge kind, for example `CALocationExcludedFrom` when no policy excludes a named location. The queries therefore filter CA edge kinds with `type(r) IN [...]`, which returns no rows instead of an error. Queries 08 and 16 are shortest-path queries and still name `CAExcludedFrom` and `CACanModify` directly, and query 20 names `CALocationExcludedFrom` directly in a pattern predicate.
 
 ## Credits
 

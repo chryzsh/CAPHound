@@ -8,8 +8,9 @@ from caphound.cli import main
 from caphound.opengraph import EDGE, build_graph
 from caphound.queries import QUERY_DIR, parse_query
 
-# Kinds the exporter can write. CACanModify and CAEgressesFrom are not in EDGE.
-CA_KINDS = set(EDGE.values()) | {"CACanModify", "CAEgressesFrom", "CAPolicy", "CANamedLocation"}
+# Kinds the exporter can write. CACanModify, CAEgressesFrom and CANoMFA are not in EDGE.
+CA_KINDS = set(EDGE.values()) | {"CACanModify", "CAEgressesFrom", "CANoMFA",
+                                 "CAPolicy", "CANamedLocation", "CAMFAScope"}
 # Properties that BloodHound or AzureHound set, not CAPHound.
 BLOODHOUND_PROPERTIES = {"system_tags", "tenantid", "templateid", "isassignabletorole"}
 
@@ -74,7 +75,8 @@ def test_queries_name_only_kinds_the_exporter_writes():
         assert kinds, f"{name} names no CA kind"
         assert kinds <= CA_KINDS, f"{name}: unknown kinds {sorted(kinds - CA_KINDS)}"
         seen |= kinds
-    assert {"CAPolicy", "CAExcludedFrom", "CACanModify", "CAEgressesFrom"} <= seen
+    assert {"CAPolicy", "CAExcludedFrom", "CACanModify", "CAEgressesFrom",
+            "CANoMFA", "CAMFAScope"} <= seen
 
 
 def test_queries_filter_only_on_exported_properties(roadrecon_db):
