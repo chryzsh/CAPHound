@@ -37,7 +37,7 @@ This installs `caphound` and `roadrecon`. Install from a clone, because `caphoun
 
 ## Getting started
 
-1. Collect the tenant with roadrecon. Any member user can do this.
+1. Collect the tenant with roadrecon.
 
    ```bash
    roadrecon auth -u alice@contoso.com
@@ -66,7 +66,6 @@ This installs `caphound` and `roadrecon`. Install from a clone, because `caphoun
 
 ## Options
 
-- `roadrecon auth --help` lists other sign-in methods, such as `--device-code`.
 - `caphound export --egress egress.csv` adds `CAEgressesFrom` edges from computers you control to the named locations they connect from. The CSV has the header `computer,ip`, and each computer is a SID or an FQDN, for example `WS01.CONTOSO.LOCAL,203.0.113.10`.
 - `caphound export --owned-location "Office HQ"` marks a named location you control, by name or ID. Repeat it for several locations. The MFA coverage check then treats a policy that excludes that location as avoidable.
 - `caphound icons --jwt <token>` uses a JWT instead of an API token. You can also set `BH_TOKEN_ID` and `BH_TOKEN_KEY`.

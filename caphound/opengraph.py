@@ -13,6 +13,8 @@ EDGE = {
     ("include", "app"): "CAAppIncludedIn", ("exclude", "app"): "CAAppExcludedFrom",
     ("include", "location"): "CALocationIncludedIn", ("exclude", "location"): "CALocationExcludedFrom",
 }
+# Every edge kind CAPHound writes. caphound clear deletes these kinds.
+EDGE_KINDS = (*EDGE.values(), "CAEgressesFrom", "CACanModify", "CANoMFA")
 # Built-in roles that can create, update and delete CA policies, by template ID.
 # Source: the Entra built-in roles reference, which lists
 # microsoft.directory/conditionalAccessPolicies/create, basic/update and delete

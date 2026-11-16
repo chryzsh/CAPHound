@@ -1,10 +1,12 @@
 """caphound export --db roadrecon.db [--egress hosts.csv] -o caphound.json
 caphound icons --url http://bloodhound:8080 --token-id ID --token-key KEY
+caphound clear --url http://bloodhound:8080 --token-id ID --token-key KEY
 caphound queries -o caphound-queries.zip"""
 import argparse
 import json
 import os
 import sys
+import time
 import urllib.error
 
 from sqlalchemy.exc import DatabaseError
@@ -12,7 +14,7 @@ from sqlalchemy.exc import DatabaseError
 from caphound.loader import load_tenant
 from caphound.egress import load_egress
 from caphound.icons import COLOR, Client, apply_icons
-from caphound.opengraph import build_graph, count_unresolved_principals
+from caphound.opengraph import EDGE_KINDS, build_graph, count_unresolved_principals
 from caphound.queries import QUERY_DIR, build_bundle
 
 
@@ -27,18 +29,20 @@ def main(argv=None) -> int:
                           "deciding MFA coverage: a policy that excludes an owned location is avoidable.")
     exp.add_argument("-o", "--output", default="caphound.json", help="output file (default: caphound.json)")
     ico = sub.add_parser("icons", help="Set BloodHound CE icons for the CAPHound node kinds")
-    ico.add_argument("--url", required=True, help="BloodHound base URL, for example http://127.0.0.1:8080")
-    ico.add_argument("--token-id", default=os.environ.get("BH_TOKEN_ID"), help="API token ID (or BH_TOKEN_ID)")
-    ico.add_argument("--token-key", default=os.environ.get("BH_TOKEN_KEY"), help="API token key (or BH_TOKEN_KEY)")
-    ico.add_argument("--jwt", default=os.environ.get("BH_JWT"), help="session JWT instead of an API token (or BH_JWT)")
+    _api_arguments(ico)
     ico.add_argument("--color", default=COLOR, help=f"icon color (default: {COLOR})")
+    clr = sub.add_parser("clear", help="Delete the CAPHound edges from BloodHound CE before a new upload. "
+                                       "Nodes stay.")
+    _api_arguments(clr)
+    clr.add_argument("--timeout", type=int, default=600, metavar="SECONDS",
+                     help="how long to wait for BloodHound to finish (default: 600)")
     qry = sub.add_parser("queries", help="Bundle the .cypher queries as a BloodHound CE saved-query import ZIP")
     qry.add_argument("--dir", default=QUERY_DIR, help="folder with .cypher files (default: the repo queries/ folder)")
     qry.add_argument("-o", "--output", default="caphound-queries.zip",
                      help="output ZIP (default: caphound-queries.zip)")
     args = parser.parse_args(argv)
 
-    run = {"icons": _icons, "queries": _queries, "export": _export}[args.command]
+    run = {"icons": _icons, "clear": _clear, "queries": _queries, "export": _export}[args.command]
     try:
         return run(args)
     except urllib.error.URLError as err:
@@ -87,16 +91,66 @@ def _export(args) -> int:
     return 0
 
 
-def _icons(args) -> int:
+def _api_arguments(parser) -> None:
+    parser.add_argument("--url", required=True, help="BloodHound base URL, for example http://127.0.0.1:8080")
+    parser.add_argument("--token-id", default=os.environ.get("BH_TOKEN_ID"), help="API token ID (or BH_TOKEN_ID)")
+    parser.add_argument("--token-key", default=os.environ.get("BH_TOKEN_KEY"),
+                        help="API token key (or BH_TOKEN_KEY)")
+    parser.add_argument("--jwt", default=os.environ.get("BH_JWT"),
+                        help="session JWT instead of an API token (or BH_JWT)")
+
+
+def _client(args):
+    """The BloodHound API client, or None after an error message."""
     if not args.jwt and not (args.token_id and args.token_key):
         print("[!] give --token-id and --token-key, or --jwt", file=sys.stderr)
-        return 1
+        return None
     try:
-        client = Client(args.url, args.token_id, args.token_key, args.jwt)
+        return Client(args.url, args.token_id, args.token_key, args.jwt)
     except ValueError as err:
         print(f"[!] {err}", file=sys.stderr)
+        return None
+
+
+def _icons(args) -> int:
+    client = _client(args)
+    if client is None:
         return 1
     return 1 if apply_icons(client, color=args.color) else 0
+
+
+def _datapipe(client):
+    """(status, time of the last complete analysis) of the BloodHound datapipe."""
+    _, body = client.request("GET", "/api/v2/datapipe/status")
+    data = body.get("data") if isinstance(body, dict) else None
+    data = data if isinstance(data, dict) else {}
+    return data.get("status"), data.get("last_complete_analysis_at")
+
+
+def _clear(args) -> int:
+    """Delete every CAPHound edge kind. BloodHound deletes edges by kind here,
+    so no node is removed, and it runs a full analysis afterwards. An upload
+    that is still in the queue when the delete starts is cancelled, so wait
+    for the analysis before the next upload."""
+    client = _client(args)
+    if client is None:
+        return 1
+    _, before = _datapipe(client)
+    status, body = client.request("POST", "/api/v2/clear-database", {"deleteRelationships": list(EDGE_KINDS)})
+    if status != 204:
+        print(f"[!] HTTP {status} {json.dumps(body)[:300]}", file=sys.stderr)
+        return 1
+    print(f"[+] asked BloodHound to delete {len(EDGE_KINDS)} CAPHound edge kinds: {', '.join(EDGE_KINDS)}")
+    deadline = time.monotonic() + args.timeout
+    while time.monotonic() < deadline:
+        time.sleep(5)
+        state, done = _datapipe(client)
+        if state == "idle" and done and done != before:
+            print(f"[+] edges deleted and analysis finished at {done}. Upload the new export now.")
+            return 0
+    print(f"[!] BloodHound did not finish the analysis in {args.timeout} seconds. "
+          "Wait until it does before you upload.", file=sys.stderr)
+    return 1
 
 
 def _queries(args) -> int:
