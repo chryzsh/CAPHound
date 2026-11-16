@@ -66,4 +66,4 @@ Report-only and off policies, and policies for user actions, auth contexts or ri
 
 The [queries](../queries/) folder holds the Cypher queries that find CA bypass paths. The `//` header of each file describes the query and stays in the saved query.
 
-BloodHound CE fails a query that names an edge kind the graph does not hold, with the error "unable to map kinds". Most queries avoid this, but queries 08, 16 and 20 name a CA edge kind directly, so for them the error means there is nothing to find. Queries 10 and 21 need SharpHound (AD) data in the graph.
+BloodHound CE fails a query that names an edge kind the graph does not hold, with the error "unable to map kinds". Most queries avoid this, but queries 08 and 16 name a CA edge kind directly, so for them the error means there is nothing to find. Queries 10 and 21 need SharpHound (AD) data in the graph.
